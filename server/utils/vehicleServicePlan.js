@@ -348,8 +348,9 @@ const lastCheckKm = (lastCheck, records) => {
  * 기준일은 마지막 정기점검 기록, 없으면 인도일 → 렌트료 게시일 → 최초등록일 순.
  * 거기에 약정 주행거리로 정한 주기를 더한다.
  *
- * 주행거리가 적힌 기록이 두 건 이상이면 실제 주행 속도로도 1만 km가 차는 날을 어림해
- * 둘 중 이른 날을 쓴다. 약정보다 많이 타는 차를 늦게 부르지 않기 위해서다.
+ * 주행거리가 적힌 기록이 두 건 이상이면 실제 주행 속도로 1만 km가 차는 날을 쓴다(약정보다 이르든 늦든).
+ * 많이 타는 차는 일찍 부르고, 덜 타는 차는 연락을 줄인다. 다만 지난 점검에서 12개월은 넘기지 않는다.
+ * 주행거리 기록이 모자라면 약정 주기 그대로다.
  *
  * @param {object} vehicle maintenance.generalMaintenance, maintenance.mileage, 각종 날짜
  * @param {object[]} records 이 차의 정비·검사 기록 ({kind, date, mileage})
@@ -392,13 +393,16 @@ export const nextMaintenance = (vehicle, records, today = new Date()) => {
     nextKm = baseKm + M.everyKm;
     const remainKm = nextKm - pace.lastKm;
     kmDate = addDays(pace.lastYmd, Math.round((remainKm / pace.kmPerMonth) * 30.44));
-    if (kmDate < date) {
-      date = kmDate;
-      basis = `${baseLabel} ${baseDate} ${baseKm.toLocaleString()}km${baseKmEstimated ? '(추정)' : ''} + 1만km = ${nextKm.toLocaleString()}km, `
-        + `실제 주행 월 ${pace.kmPerMonth.toLocaleString()}km(${pace.scope} ${pace.firstYmd}~${pace.lastYmd})로 도달 예상 (약정 기준이면 ${addMonths(baseDate, intervalMonths)})`;
-    } else {
-      basis += ` · 실제 주행 월 ${pace.kmPerMonth.toLocaleString()}km로는 ${kmDate} (${nextKm.toLocaleString()}km)`;
-    }
+    // 주행거리 기록이 있으면 약정과 상관없이 1만 km가 차는 날로 부른다. 덜 타는 차는 늦게, 많이 타는 차는 일찍.
+    // 고객이 점검 전화를 번거로워해서 필요할 때만 연락한다(대표님 2026-11-30).
+    // 덜 타도 엔진오일은 해가 지나면 낡으니 지난 점검에서 최대 12개월(maxMonths)을 넘기지 않는다.
+    const capDate = addMonths(baseDate, M.maxMonths);
+    const capped = kmDate > capDate;
+    const contractDate = date;
+    date = capped ? capDate : kmDate;
+    basis = `${baseLabel} ${baseDate} ${baseKm.toLocaleString()}km${baseKmEstimated ? '(추정)' : ''} + 1만km = ${nextKm.toLocaleString()}km, `
+      + `실제 주행 월 ${pace.kmPerMonth.toLocaleString()}km(${pace.scope} ${pace.firstYmd}~${pace.lastYmd})로 도달 예상 ${kmDate}`
+      + `${capped ? ` → 최대 ${M.maxMonths}개월로 ${capDate}` : ''} (약정 기준이면 ${contractDate})`;
   }
 
   const dday = ddayOf(date, today);

@@ -86,6 +86,27 @@ check('점검: 실제로 더 많이 타면 주행거리 기준 날짜가 앞선�
   assert.match(r.basis, /실제 주행/);
 });
 
+check('점검: 약정보다 덜 타면 주행거리 기준으로 늦춘다 (연 2만km 약정, 6개월에 7천km)', () => {
+  const v = { maintenance: { generalMaintenance: '가입', mileage: 20000 }, deliveryDate: '2026-01-01' };
+  const records = [
+    { kind: '정기점검', date: '2026-01-01', mileage: 10000 },
+    { kind: '정기점검', date: '2026-07-01', mileage: 17000 } // 6개월 7천km → 월 약 1,170km
+  ];
+  const r = nextMaintenance(v, records, '2026-07-02');
+  assert.ok(r.date > addMonths('2026-07-01', 8) && r.date < addMonths('2026-07-01', 9), `약 8.6개월 뒤여야 한다: ${r.date}`);
+});
+
+check('점검: 거의 안 타도 지난 점검에서 12개월은 넘기지 않는다', () => {
+  const v = { maintenance: { generalMaintenance: '가입', mileage: 40000 }, deliveryDate: '2026-01-01' };
+  const records = [
+    { kind: '정기점검', date: '2026-01-01', mileage: 10000 },
+    { kind: '정기점검', date: '2026-04-01', mileage: 10600 } // 월 200km
+  ];
+  const r = nextMaintenance(v, records, '2026-04-02');
+  assert.equal(r.date, '2027-04-01');
+  assert.match(r.basis, /최대 12개월/);
+});
+
 check('점검: 지난 점검 주행거리가 앞선 기록을 옮겨 적은 값이면 쓰지 않는다 (101하5040)', () => {
   const v = { maintenance: { generalMaintenance: '가입', mileage: 20000 }, deliveryDate: '2026-03-31' };
   const records = [

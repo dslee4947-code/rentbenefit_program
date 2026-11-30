@@ -32,7 +32,7 @@ const emptyCar = () => ({
   vehicleId: '', contractId: '', customerId: '', companyId: '', partyType: '법인',
   partyName: '', carModel: '', plateNo: '', options: '', registrationDate: '', cc: '', fuelType: '',
   usedPrice: '', newCarPrice: '', startDate: '', currentMonthlyFee: 0, currentTakeover: 0,
-  contractNo: '', contractEnd: '', currentDeposit: 0
+  contractNo: '', contractEnd: '', currentDeposit: 0, currentAdvance: 0
 });
 
 /**
@@ -231,7 +231,8 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
       currentTakeover: v.takeoverPrice || 0,
       contractNo: isExt ? contract?.contractNo || '' : '',
       contractEnd: isExt ? kstYmd(contract?.endDate) : '',
-      currentDeposit: isExt ? v.deposit || 0 : 0
+      currentDeposit: isExt ? v.deposit || 0 : 0,
+      currentAdvance: isExt ? v.advancePayment || 0 : 0
     });
     // 연장은 계약자가 같아 보증금을 그대로 승계한다(대표님 결정 2026-10-05). 중고렌트는 새로 정한다.
     setOptions((prev) => prev.map((o) => ({ ...o, deposit: isExt ? v.deposit || 0 : '' })));
@@ -552,8 +553,22 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
           {field('담당자', <input value={createdBy} onChange={(e) => setCreatedBy(e.target.value)} style={input} />)}
         </div>
         {isExt && car.contractNo && (
-          <div style={{ marginTop: '0.6rem', fontSize: '0.82rem', padding: '0.5rem 0.7rem', background: 'var(--bg-main)', borderRadius: '6px' }}>
-            <b>기존 계약</b> {car.contractNo} · 만기 {car.contractEnd || '-'} · 월 {won(car.currentMonthlyFee)}원 · 만기 인수가 {won(car.currentTakeover)}원 · 보증금 {won(car.currentDeposit)}원 <b>승계</b>
+          <div style={{ marginTop: '0.6rem', fontSize: '0.82rem', padding: '0.6rem 0.8rem', background: 'var(--bg-main)', borderRadius: '6px' }}>
+            <div style={{ marginBottom: '0.45rem' }}><b>기존 계약</b> {car.contractNo} · 만기 {car.contractEnd || '-'}</div>
+            {/* 기존 렌트 조건(대표님 2026-11-30 "월 렌트료·보증금·선수금·인수가는 차량 정보에서 보이게") */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.5rem' }}>
+              {[
+                ['월 렌트료', car.currentMonthlyFee],
+                ['보증금', car.currentDeposit, '연장 시 승계'],
+                ['선수금', car.currentAdvance],
+                ['만기 인수가', car.currentTakeover]
+              ].map(([label, value, note]) => (
+                <div key={label} style={{ background: '#fff', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '0.4rem 0.6rem' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>{label}{note && <span style={{ marginLeft: '0.3rem', color: 'var(--primary)' }}>{note}</span>}</div>
+                  <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{value === undefined ? '-' : `${won(value)}원`}</div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
         {!isExt && car.vehicleId && (

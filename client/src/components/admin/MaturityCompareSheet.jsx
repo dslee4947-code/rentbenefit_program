@@ -60,8 +60,13 @@ export default function MaturityCompareSheet({ car, m, ext, thirdParty, repairKn
             <td style={label}>담당자</td><td style={value}>{createdBy} 팀장 · 02-547-0303 / 010-9061-3000</td>
           </tr>
           <tr>
-            <td style={label}>기존 계약</td><td style={value}>계약번호 {car.contractNo || '-'} · 월 렌트료 {won(car.currentMonthlyFee)}원</td>
+            <td style={label}>기존 계약</td><td style={value}>계약번호 {car.contractNo || '-'}</td>
             <td style={label}>계약 만기</td><td style={{ ...value, fontWeight: '800' }}>{car.contractEnd || '-'}</td>
+          </tr>
+          {/* 기존 렌트 조건 네 가지(대표님 2026-11-30) */}
+          <tr>
+            <td style={label}>월 렌트료</td><td style={value}>{won(car.currentMonthlyFee)}원</td>
+            <td style={label}>선수금</td><td style={value}>{car.currentAdvance === undefined ? '-' : `${won(car.currentAdvance)}원`}</td>
           </tr>
           <tr>
             <td style={label}>보증금</td><td style={value}>{won(m.deposit)}원</td>

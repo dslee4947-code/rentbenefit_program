@@ -39,6 +39,9 @@ const ymdDots = (d) => {
   return `${k.getUTCFullYear()}. ${k.getUTCMonth() + 1}. ${k.getUTCDate()}.`;
 };
 
+// IF 수식의 결과 대신 검사한 칸의 글을 그대로 찍는 값
+const FIXED_IF_TEXT = new Set(['신차 전 대차']);
+
 /** 양식 수식 칸의 값(화면 contractSheetUtils.resolveBinding과 같은 규칙) */
 const makeResolver = (template, values, documentDate) => {
   const fieldByCell = Object.fromEntries((template.fields || []).map((f) => [f.cell, f]));
@@ -67,7 +70,12 @@ const makeResolver = (template, values, documentDate) => {
         const b = toNumber(refValue(bind.b));
         return a && b ? won(a * b) : '';
       }
-      case 'ifeq': return String(refValue(bind.test)).trim() === bind.eq ? bind.yes : bind.no;
+      case 'ifeq': {
+        const test = String(refValue(bind.test)).trim();
+        // 인수가 칸(U17)에 '신차 전 대차'를 적으면 인수가능여부 칸도 그 글로 찍는다(인수 대상이 아니다, 대표님 2026-12-01)
+        if (FIXED_IF_TEXT.has(test)) return test;
+        return test === bind.eq ? bind.yes : bind.no;
+      }
       case 'today': return ymdDots(documentDate);
       default: return '';
     }

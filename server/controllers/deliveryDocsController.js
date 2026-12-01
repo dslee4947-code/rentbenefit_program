@@ -106,7 +106,9 @@ export const buildDeliveryDocs = async (contractId) => {
       options: v.options && v.options !== '-' ? v.options : '',
       carPrice: (Number(v.carPrice) || 0) + (Number(v.optionPrice) || 0),
       takeoverPrice: takeover,
-      takeoverText: takeover > 0 ? '만기시 선택' : '만기시 반납',
+      // 인수가 대신 적은 글('신차 전 대차'·'만기시 반납'·'자율 반납')이 있으면 그 글을 쓴다
+      takeoverNote: contract.pricing?.takeoverNote || '',
+      takeoverText: contract.pricing?.takeoverNote === '신차 전 대차' ? '신차 전 대차' : takeover > 0 ? '만기시 선택' : '만기시 반납',
       mileage,
       deposit: Number(v.deposit) || 0,
       advancePayment: Number(v.advancePayment) || 0,

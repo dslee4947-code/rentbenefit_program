@@ -22,6 +22,9 @@ const todayDateStr = () => {
 
 // 계약서에 넣는 차량 한 대의 항목.
 // 보험·정비·대출은 계약 단위로 정해지므로 여기 두지 않는다.
+// 인수가 칸에 금액 대신 고를 수 있는 글
+const TAKEOVER_NOTES = ['신차 전 대차', '만기시 반납'];
+
 const EMPTY_VEHICLE = {
   model: '',
   options: '',
@@ -1088,7 +1091,9 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
       commission: pricing.commission ? Number(pricing.commission) : undefined,
       deposit: pricing.deposit ? Number(pricing.deposit) : undefined,
       advancePayment: pricing.advancePayment ? Number(pricing.advancePayment) : undefined,
-      takeoverPrice: pricing.takeoverPrice ? Number(pricing.takeoverPrice) : undefined,
+      takeoverPrice: TAKEOVER_NOTES.includes(pricing.takeoverNote) ? 0 : (pricing.takeoverPrice ? Number(pricing.takeoverPrice) : undefined),
+      // 비우면 ''를 보내야 수정 저장에서 예전 글이 지워진다(서버가 pricing을 덮어 합친다)
+      takeoverNote: pricing.takeoverNote || '',
       monthlyFee: pricing.monthlyFee ? Number(pricing.monthlyFee) : undefined,
       billingDay: pricing.billingDay ? Number(pricing.billingDay) : undefined,
       invoiceDay: pricing.invoiceDay ? Number(pricing.invoiceDay) : undefined,
@@ -2472,7 +2477,33 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
                 </div>
                 {renderMoneyInput('보증금 (원)', pricing.deposit, (val) => handlePricingChange('deposit', val))}
                 {renderMoneyInput('선수금 (원)', pricing.advancePayment, (val) => handlePricingChange('advancePayment', val))}
-                {renderMoneyInput('인수가 (원)', pricing.takeoverPrice, (val) => handlePricingChange('takeoverPrice', val))}
+                {/* 인수가 대신 '신차 전 대차'·'만기시 반납'을 고를 수 있다. 고르면 인수가는 0이고 계약서·증명원에 그 글이 찍힌다(대표님 2026-12-01) */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                  <label style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-main)' }}>인수가 (원)</label>
+                  <div style={{ display: 'flex', gap: '0.3rem' }}>
+                    <select
+                      value={TAKEOVER_NOTES.includes(pricing.takeoverNote) ? pricing.takeoverNote : ''}
+                      onChange={(e) => setPricing((prev) => ({ ...prev, takeoverNote: e.target.value, ...(e.target.value ? { takeoverPrice: '' } : {}) }))}
+                      style={{ flex: '0 0 auto', padding: '0.45rem 0.3rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.8rem', background: '#fff' }}
+                    >
+                      <option value="">금액</option>
+                      {TAKEOVER_NOTES.map((n) => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                    {TAKEOVER_NOTES.includes(pricing.takeoverNote) ? (
+                      <div style={{ flex: 1, padding: '0.45rem 0.6rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.85rem', background: '#f5f5f5', color: 'var(--text-bright)', fontWeight: 600 }}>
+                        {pricing.takeoverNote}
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={toCommaString(pricing.takeoverPrice)}
+                        onChange={(e) => handlePricingChange('takeoverPrice', parseNumber(e.target.value))}
+                        style={{ flex: 1, minWidth: 0, padding: '0.45rem 0.6rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.85rem', textAlign: 'right' }}
+                      />
+                    )}
+                  </div>
+                </div>
                 {/* 옵션가는 차량가와 따로 남긴다. 견적서에서 불러오면 자동으로 채워진다. */}
                 {renderMoneyInput('옵션가 (원)', pricing.optionPrice, (val) => handlePricingChange('optionPrice', val))}
               </div>

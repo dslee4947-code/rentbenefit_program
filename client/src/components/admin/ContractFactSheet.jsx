@@ -109,7 +109,7 @@ function FactPage({ data, doc, last }) {
 
       <Section title="3. 상품조건">
         <Grid rows={[
-          [['차량가격', `${won(doc.carPrice)} 원`], ['인수가', doc.takeoverPrice ? `${won(doc.takeoverPrice)} 원` : '만기시 반납'], ['주행약정거리', doc.mileage ? `${won(doc.mileage)} km` : '-']],
+          [['차량가격', `${won(doc.carPrice)} 원`], ['인수가', doc.takeoverNote || (doc.takeoverPrice ? `${won(doc.takeoverPrice)} 원` : '만기시 반납')], ['주행약정거리', doc.mileage ? `${won(doc.mileage)} km` : '-']],
           [['상품구분', '장기렌트'], ['보증금', `${won(doc.deposit)} 원`], ['대여기간', doc.termMonths ? `${doc.termMonths} 개월` : '-']],
           [['인수가능여부', doc.takeoverText], ['선납금', `${won(doc.advancePayment)} 원`], ['계산서발행일', '영업일 기준 3일 후']],
           [['위약금률', blank(doc.earlyRate)], ['연체이율', blank(doc.lateRate)], ['대여료결제일', dayText(doc.paymentDay)]],

@@ -28,7 +28,8 @@ const initialForm = (item, stage, today) => {
     cc: '',
     deadline: addDays(today, def.defaultDays),
     // 1차는 '기한 안에 내면 추가 이자 없음'이라 기한까지 이자를 넣지 않는다
-    withExtra: stage >= 2 && item.rate > 0,
+    // 이자를 마지막 회차에 모아 받는 계약(interestHold)은 기본으로 넣지 않는다
+    withExtra: stage >= 2 && item.rate > 0 && !item.interestHold,
     withPast: item.summary.pendingPastInterest > 0,
     finalNoticeDate: lastFinal ? ymd(lastFinal.sentAt) : '',
     finalDeadline: lastFinal?.deadline || ''
@@ -175,6 +176,7 @@ function MailPanel({ item, today, showToast, onSent }) {
           <label style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', cursor: 'pointer' }}>
             <input type="checkbox" checked={form.withExtra} onChange={(e) => set('withExtra', e.target.checked)} />
             {s.lastDue} 이후 {stage === 3 ? '해지일' : '기한'}까지 이자 넣기 (연 {item.rate}%{form.withExtra ? `, ${comma(extraInterest)}원` : ''})
+            {item.interestHold && <span style={{ color: '#b45309' }}>· 이 계약은 연체 이자를 마지막 회차에 모아 받기로 했습니다</span>}
           </label>
         )}
       </div>

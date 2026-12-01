@@ -8,7 +8,7 @@ import VehicleLedger from '../models/VehicleLedger.js';
 import { buildScheduleForContract } from './billingScheduleController.js';
 import { appendContractPeriod, syncLedgerEntries } from './ledgerController.js';
 import { buildSchedules, generateContractNo } from './contractController.js';
-import { ensureCustomerFolders, ensureContractFolder, buildContractFolderName, saveDocument } from '../utils/documentStorageService.js';
+import { ensureCustomerFolders, ensureContractFolder, buildContractFolderName, saveDocument, assignContractFolder } from '../utils/documentStorageService.js';
 import { nextPaymentDate } from '../utils/billingDate.js';
 import { logActivity, ACTIONS } from '../utils/activityLog.js';
 import { saveSignedFile } from './contractSignedController.js';
@@ -553,6 +553,9 @@ export const extendContract = async (req, res) => {
     const partyName = await partyNameOf(saved);
     try {
       if (partyName) {
+        await assignContractFolder({
+          contractNo: saved.contractNo, partyName, billingDay: saved.pricing?.billingDay, manager: saved.managerMain, rentalKind: saved.rentalKind
+        });
         const docFolderName = await buildContractFolderName(saved.contractNo, vehicles);
         await ensureContractFolder(partyName, docFolderName);
         await Contract.findByIdAndUpdate(saved._id, { customerFolder: partyName, docFolderName });
@@ -937,7 +940,10 @@ export const rerentVehicle = async (req, res) => {
     const partyName = await partyNameOf(contract);
     try {
       if (partyName) {
-        await ensureCustomerFolders(partyName);
+        await assignContractFolder({
+          contractNo: contract.contractNo, partyName, billingDay: contract.pricing?.billingDay, manager: contract.managerMain, rentalKind: contract.rentalKind
+        });
+        await ensureCustomerFolders(partyName, contract.contractNo);
         const docFolderName = await buildContractFolderName(contract.contractNo, [vehicle]);
         await ensureContractFolder(partyName, docFolderName);
         await Contract.findByIdAndUpdate(contract._id, { customerFolder: partyName, docFolderName });

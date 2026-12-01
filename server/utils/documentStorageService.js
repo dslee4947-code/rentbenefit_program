@@ -8,8 +8,15 @@ import {
   contractPartyRoot,
   folderNameOf,
   fillPattern,
-  sanitizeSegment
+  sanitizeSegment,
+  contractNoOfFolder,
+  mappedFolderOf,
+  newPartyFolderName,
+  invalidateSettingsCache,
+  FOLDER_MAP_KEY,
+  TEMPLATE_FOLDERS
 } from './documentPath.js';
+import Setting from '../models/Setting.js';
 
 /**
  * 문서를 OneDrive에 넣고 꺼내는 곳.
@@ -35,31 +42,72 @@ export const sanitizePathSegment = sanitizeSegment;
 /**
  * 계약자(법인) 폴더와 그 안의 문서 폴더들을 만든다. 이미 있으면 그대로 둔다.
  *
- * 'RENT/장기렌트/{법인명}' 아래에 만든다. 견적 단계의 'RENT/견적/{고객명}'과 자리가 다르다.
- * 견적은 상담한 사람 앞으로, 계약은 서류가 나가는 법인 앞으로 모아야 각각 찾기 쉽다.
+ * 'RENT/장기렌트/25일_(주)동춘푸드_송정근 대표님'처럼 회사 폴더 연결표에 적힌 자리에 만든다.
+ * 표에 없으면 예전처럼 'RENT/장기렌트/{법인명}'이다. 견적 단계의 'RENT/견적/{고객명}'과 자리가 다르다.
  *
  * 계약을 등록하는 순간 만들어 두면, 나중에 계약서·청구서·정비 자료를 넣을 자리가 미리 잡힌다.
- * 폴더 이름은 계약자명만 쓴다. 결제일 같은 값을 앞에 붙이면 그 값이 바뀔 때 폴더를 옮겨야 하고,
- * 그러면 이미 저장된 파일 경로가 전부 틀어진다.
+ * 폴더 이름에 출금일이 붙지만, 출금일이 바뀌어도 연결표는 그대로라 이미 저장한 파일 경로는 틀어지지 않는다.
  *
  * @param {string} partyName 계약자명 (법인이면 법인명)
+ * @param {string} [contractNo] 계약번호. 출금일이 달라 따로 연결한 계약이면 그 폴더에 만든다
  * @returns {Promise<{root: string, created: boolean}>}
  */
-// 계약 등록 때 미리 만들어 두는 문서 폴더
-const PRECREATED_KINDS = ['company', 'contract', 'invoice'];
-
-export const ensureCustomerFolders = async (partyName) => {
+export const ensureCustomerFolders = async (partyName, contractNo = '') => {
   const settings = await getDocumentSettings();
-  const root = contractPartyRoot(settings, partyName);
+  const root = contractPartyRoot(settings, partyName, contractNo);
   const created = await ensureFolder(root);
 
-  // 계약을 등록할 때 바로 쓰는 폴더만 미리 만든다(법인서류·계약서·청구서).
-  // 예전에는 문서 종류 15개를 다 만들어, 한 번도 안 쓰는 빈 폴더가 법인마다 11개씩 쌓였다
-  // (2026-10-19 빈 폴더 814개 정리). 나머지(정비·검사·고지서 등)는 파일을 저장할 때 saveDocument가 만든다.
-  for (const code of PRECREATED_KINDS) {
-    await ensureFolder([...root, sanitizeSegment(folderNameOf(settings, code))]);
+  // 드롭박스 '00.결제일_회사명_고객명' 양식대로 만든다(대표님 2026-12-01).
+  // 정기점검 1~10회차 같은 빈 회차 폴더는 만들지 않는다. 고지서(14) 등은 저장할 때 생긴다.
+  if (created) {
+    for (const [code, ...rest] of TEMPLATE_FOLDERS) {
+      await ensureFolder([...root, sanitizeSegment(folderNameOf(settings, code)), ...rest.map(sanitizeSegment)]);
+    }
   }
   return { root: root.join('/'), created };
+};
+
+/**
+ * 새 계약의 회사 폴더를 연결표에 올린다(대표님 2026-12-01).
+ *
+ * - 처음 보는 회사: '{출금일}_{회사명}_{담당자}' 폴더를 회사 이름으로 연결한다.
+ * - 이미 폴더가 있는 회사인데 출금일이 다르면: 그 계약만 새 폴더로 연결한다(신흥정보통신 5일·25일처럼).
+ * - 단기렌트 계약: '단기렌트/{회사명}' 폴더로 연결한다.
+ * 이미 연결된 계약이면 아무것도 바꾸지 않는다. 이미 저장한 파일 경로가 틀어지면 안 된다.
+ *
+ * @returns {Promise<string>} 연결된 폴더 (RENT 아래 경로)
+ */
+export const assignContractFolder = async ({ contractNo, partyName, billingDay, manager, rentalKind }) => {
+  const settings = await getDocumentSettings();
+  const no = String(contractNo || '').trim();
+  if (no && settings.folderMap.contracts.has(no)) return settings.folderMap.contracts.get(no);
+
+  const doc = await Setting.findOne({ key: FOLDER_MAP_KEY }).lean();
+  const value = { parties: [...(doc?.value?.parties || [])], contracts: [...(doc?.value?.contracts || [])] };
+  const stage = settings.stageFolders.contract;
+  let folder = '';
+
+  if (rentalKind === '단기렌트') {
+    folder = `단기렌트/${sanitizeSegment(partyName)}`;
+    if (no) value.contracts.push({ contractNo: no, folder });
+  } else {
+    const existing = mappedFolderOf(settings, partyName, '');
+    const wanted = newPartyFolderName({ billingDay, partyName, manager });
+    const dayPrefix = wanted.split('_')[0];
+    if (!existing) {
+      folder = `${stage}/${wanted}`;
+      value.parties.push({ name: partyName, folder });
+    } else if (billingDay && !existing.split('/').pop().startsWith(`${dayPrefix}_`) && !existing.split('/').pop().startsWith(`${dayPrefix} `)) {
+      folder = `${stage}/${wanted}`;
+      if (no) value.contracts.push({ contractNo: no, folder });
+    } else {
+      return existing;
+    }
+  }
+
+  await Setting.findOneAndUpdate({ key: FOLDER_MAP_KEY }, { value }, { upsert: true });
+  invalidateSettingsCache();
+  return folder;
 };
 
 /**
@@ -77,7 +125,7 @@ export const ensureCustomerFolders = async (partyName) => {
 export const ensureContractFolder = async (partyName, contractFolderName) => {
   const settings = await getDocumentSettings();
   const segments = [
-    ...contractPartyRoot(settings, partyName),
+    ...contractPartyRoot(settings, partyName, contractNoOfFolder(settings, contractFolderName)),
     sanitizeSegment(folderNameOf(settings, 'contract')),
     sanitizeSegment(contractFolderName)
   ];
@@ -99,8 +147,8 @@ export const ensureContractFolder = async (partyName, contractFolderName) => {
  * @param {boolean} [params.keepPrevious=false] true면 같은 이름이 있을 때 덮지 않고 새 이름으로 남긴다
  * @returns {Promise<{fileName: string, localPath: string, webUrl: string}>}
  */
-export const saveDocument = async ({ partyName, kind, subFolder, fileName, fileBuffer, keepPrevious = false }) => {
-  const segments = await buildDocumentPath({ partyName, kind, subFolder, fileName });
+export const saveDocument = async ({ partyName, kind, subFolder, fileName, fileBuffer, keepPrevious = false, contractNo }) => {
+  const segments = await buildDocumentPath({ partyName, kind, subFolder, fileName, contractNo });
   const saved = await uploadFile(segments, fileBuffer, { keepPrevious });
 
   // localPath라는 이름은 예전 그대로 둔다. DB와 화면이 이 이름으로 경로를 담고 있다.
@@ -125,7 +173,7 @@ export const findContractDocument = async (partyName, contractNo) => {
 
   const settings = await getDocumentSettings();
   const dir = [
-    ...contractPartyRoot(settings, partyName),
+    ...contractPartyRoot(settings, partyName, contractNo),
     sanitizeSegment(folderNameOf(settings, 'contract'))
   ];
   const no = contractNo ? String(contractNo).trim() : '';

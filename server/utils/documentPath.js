@@ -19,6 +19,7 @@ import Setting from '../models/Setting.js';
  */
 
 const SETTING_KEY = 'documentStorage';
+// FOLDER_MAP_KEY('documentFolderMap')는 아래 회사 폴더 연결표 설명에 있다.
 
 /**
  * 일의 단계. 최상위 폴더 바로 아래 이 두 폴더로 갈린다.
@@ -143,16 +144,78 @@ export const getDocumentSettings = async () => {
   if (cache && Date.now() - cachedAt < CACHE_MS) return cache;
 
   let saved = null;
+  let folderMap = null;
   try {
-    const doc = await Setting.findOne({ key: SETTING_KEY }).lean();
+    const [doc, mapDoc] = await Promise.all([
+      Setting.findOne({ key: SETTING_KEY }).lean(),
+      Setting.findOne({ key: FOLDER_MAP_KEY }).lean()
+    ]);
     saved = doc?.value || null;
+    folderMap = mapDoc?.value || null;
   } catch (err) {
     console.error('[문서 경로] 설정을 읽지 못해 기본값을 씁니다:', err.message);
   }
 
-  cache = mergeSettings(saved);
+  cache = { ...mergeSettings(saved), folderMap: buildFolderMap(folderMap) };
   cachedAt = Date.now();
   return cache;
+};
+
+/**
+ * 회사 폴더 연결표 (대표님 2026-12-01).
+ *
+ * 폴더 이름을 드롭박스처럼 '25일_(주)동춘푸드_송정근 대표님'으로 쓴다. 출금일과 담당자가 붙어
+ * 계약자 이름만으로는 폴더를 만들 수 없어, 이름 → 폴더를 표로 둔다.
+ *
+ * 같은 회사를 화면마다 다르게 부른다(법인명 '㈜동춘푸드', 계약사 '(주)동춘푸드', 고객명).
+ * 그 이름들을 모두 한 폴더로 묶어야 폴더가 두 개씩 생기지 않는다.
+ * 한 회사에 출금일이 다른 계약이 있으면(신흥정보통신 5일·25일) 계약번호로 폴더를 따로 준다.
+ *
+ * 저장 경로 설정 화면은 documentStorage 값을 통째로 덮어쓴다. 표를 거기 두면 화면에서
+ * 저장할 때 지워지므로 따로 둔다.
+ *
+ * 값 모양: { parties: [{ name, folder }], contracts: [{ contractNo, folder }] }
+ * folder는 최상위(RENT) 아래 경로다. 예: '장기렌트/25일_(주)동춘푸드_송정근 대표님', '단기렌트/사고대차'
+ */
+export const FOLDER_MAP_KEY = 'documentFolderMap';
+
+/** 회사 이름을 비교할 때 쓰는 모양. (주)·㈜·주식회사·띄어쓰기 차이는 같은 이름으로 본다. */
+export const partyKeyOf = (name) => String(name || '')
+  .replace(/\(주\)|㈜|주식회사|\(유\)|\s/g, '')
+  .toLowerCase();
+
+export const buildFolderMap = (value) => {
+  const parties = new Map();
+  for (const p of value?.parties || []) {
+    if (p?.name && p?.folder) parties.set(partyKeyOf(p.name), String(p.folder));
+  }
+  const contracts = new Map();
+  for (const c of value?.contracts || []) {
+    if (c?.contractNo && c?.folder) contracts.set(String(c.contractNo).trim(), String(c.folder));
+  }
+  return { parties, contracts };
+};
+
+/**
+ * 계약 폴더 이름('21100001_Ray Van_20대')에서 계약번호를 찾는다.
+ * 계약번호에 밑줄이 든 것('21110022_1')도 있어 표에 있는 번호 중 가장 긴 것으로 맞춘다.
+ */
+export const contractNoOfFolder = (settings, subFolder) => {
+  const name = String(subFolder || '').trim();
+  if (!name) return '';
+  let best = '';
+  for (const no of settings.folderMap?.contracts?.keys() || []) {
+    if ((name === no || name.startsWith(`${no}_`)) && no.length > best.length) best = no;
+  }
+  return best;
+};
+
+/** 연결표에서 폴더를 찾는다. 없으면 빈 문자열. */
+export const mappedFolderOf = (settings, partyName, contractNo) => {
+  const map = settings.folderMap;
+  if (!map) return '';
+  if (contractNo && map.contracts.has(String(contractNo).trim())) return map.contracts.get(String(contractNo).trim());
+  return map.parties.get(partyKeyOf(partyName)) || '';
 };
 
 /**
@@ -223,11 +286,57 @@ export const stageOf = (kind) => (kindInfo(kind)?.stage === 'quote' ? 'quote' : 
  * 계약자(법인) 폴더까지의 경로. 계약 단계 전용이다.
  * @returns {string[]} ['RENT','장기렌트','신흥정보통신㈜']
  */
-export const contractPartyRoot = (settings, partyName) => [
-  sanitizeSegment(settings.rootFolder),
-  sanitizeSegment(settings.stageFolders.contract),
-  sanitizeSegment(partyName)
+export const contractPartyRoot = (settings, partyName, contractNo = '') => {
+  const mapped = mappedFolderOf(settings, partyName, contractNo);
+  if (mapped) {
+    return [sanitizeSegment(settings.rootFolder), ...mapped.split('/').filter(Boolean).map(sanitizeSegment)];
+  }
+  return [
+    sanitizeSegment(settings.rootFolder),
+    sanitizeSegment(settings.stageFolders.contract),
+    sanitizeSegment(partyName)
+  ];
+};
+
+/**
+ * 회사 폴더를 처음 만들 때 함께 만드는 폴더. 드롭박스 '00.결제일_회사명_고객명' 양식 그대로다
+ * (대표님 2026-12-01). 정기점검 1~10회차 같은 빈 회차 폴더는 만들지 않는다.
+ * 맨 앞 이름은 문서 종류 코드라 설정에서 폴더 이름을 바꿔도 따라간다.
+ */
+export const TEMPLATE_FOLDERS = [
+  ['company'],
+  ['contract', '견적서'],
+  ['contract', '계약서', '계약서류'],
+  ['contract', '계약서', '전자계약서'],
+  ['contract', '자동차등록증'],
+  ['invoice', '범칙금', '고객님 납부'],
+  ['invoice', '범칙금', '렌트베네핏 납부'],
+  ['invoice', '인수증 및 계약사실 증명원'],
+  ['regularCheck'],
+  ['inspection'],
+  ['repair'],
+  ['accidentRepair'],
+  ['delivery', '등록증'],
+  ['delivery', '출고사진'],
+  ['delivery', '취득세'],
+  ['expiry'],
+  ['termination'],
+  ['registration'],
+  ['overdue'],
+  ['withdrawal'],
+  ['renewal']
 ];
+
+/** 연결표에 없는 계약의 폴더 이름. '25일_(주)동춘푸드_송정근 대표님' 모양이다. */
+export const dayLabelOf = (billingDay) => {
+  const day = Number(billingDay);
+  if (!day) return '00.결제일';
+  return day >= 28 ? '말일' : `${day}일`;
+};
+
+export const newPartyFolderName = ({ billingDay, partyName, manager }) => sanitizeSegment(
+  [dayLabelOf(billingDay), String(partyName || '').trim(), String(manager || '').trim()].filter(Boolean).join('_')
+);
 
 /**
  * 파일을 저장할 전체 경로를 만든다. 프로그램의 모든 저장이 이 함수를 지난다.
@@ -239,16 +348,15 @@ export const contractPartyRoot = (settings, partyName) => [
  * @param {string} params.fileName 확장자까지 붙인 파일명
  * @returns {Promise<string[]>} ['RENT','장기렌트','신흥정보통신㈜','02.청구서','21100001_Ray Van_20대','파일.pdf']
  */
-export const buildDocumentPath = async ({ partyName, kind, subFolder, fileName }) => {
+export const buildDocumentPath = async ({ partyName, kind, subFolder, fileName, contractNo }) => {
   const settings = await getDocumentSettings();
   const info = kindInfo(kind);
   const stage = stageOf(kind);
 
-  const segments = [
-    sanitizeSegment(settings.rootFolder),
-    sanitizeSegment(settings.stageFolders[stage]),
-    sanitizeSegment(partyName)
-  ];
+  // 계약 단계는 회사 폴더 연결표를 지난다. 계약 폴더 이름에 계약번호가 붙어 있어 따로 넘기지 않아도 찾는다.
+  const segments = stage === 'quote'
+    ? [sanitizeSegment(settings.rootFolder), sanitizeSegment(settings.stageFolders.quote), sanitizeSegment(partyName)]
+    : contractPartyRoot(settings, partyName, contractNo || contractNoOfFolder(settings, subFolder));
 
   // 견적서는 고객 이름 폴더에 바로 담는다. 한 사람의 견적서가 몇 장 안 되는데
   // 폴더를 한 겹 더 두면 열 때마다 한 번 더 들어가야 한다.

@@ -7,7 +7,7 @@ import Company from '../models/Company.js';
 import BillingSchedule from '../models/BillingSchedule.js';
 import { buildScheduleForContract } from './billingScheduleController.js';
 import { createLedgersForVehicles } from './ledgerController.js';
-import { ensureCustomerFolders, ensureContractFolder, buildContractFolderName } from '../utils/documentStorageService.js';
+import { ensureCustomerFolders, ensureContractFolder, buildContractFolderName, assignContractFolder } from '../utils/documentStorageService.js';
 import XLSX from 'xlsx';
 import { mergeCarModel } from '../utils/carModel.js';
 import { normalizeMaintenance } from '../utils/maintenance.js';
@@ -396,7 +396,15 @@ const afterContractRegistered = async ({ req, contract, vehicles }) => {
   // 계약서·청구서·정비 자료가 들어갈 자리를 계약 시작 시점에 잡아 둔다.
   try {
     if (partyName) {
-      const { root } = await ensureCustomerFolders(partyName);
+      // 드롭박스처럼 '{출금일}_{회사명}_{담당자}' 폴더로 연결한다(대표님 2026-12-01). 이미 연결된 회사면 그대로다.
+      await assignContractFolder({
+        contractNo: contract.contractNo,
+        partyName,
+        billingDay: contract.pricing?.billingDay,
+        manager: contract.managerMain,
+        rentalKind: contract.rentalKind
+      });
+      const { root } = await ensureCustomerFolders(partyName, contract.contractNo);
 
       // 계약 폴더도 여기서 만든다. 엑셀로 올린 차량만 이 폴더를 만들고 있어서,
       // 화면에서 등록한 계약은 청구서가 '계약번호'만 붙은 다른 모양의 폴더로 갔다.

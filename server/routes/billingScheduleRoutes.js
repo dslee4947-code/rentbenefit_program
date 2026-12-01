@@ -37,6 +37,7 @@ import {
   getMailDraft
 } from '../controllers/billingScheduleController.js';
 import { checkWritePermission } from '../middleware/roleMiddleware.js';
+import { getUnpaidCustomers, sendUnpaidNotice } from '../controllers/unpaidNoticeController.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 const router = express.Router();
@@ -55,6 +56,8 @@ router.get('/auto-send/queue', getAutoSendQueue);
 router.post('/auto-send/run', checkWritePermission, runAutoSendNow);
 router.get('/auto-send/history', getSendHistory);
 router.get('/auto-send/payments', getPaymentChecks);
+// 미납 고객과 1·2·3차 안내 메일(:id 보다 먼저 선언)
+router.get('/unpaid-customers', getUnpaidCustomers);
 router.get('/', getSchedulesSummary);
 router.get('/contract/:contractId', getScheduleByContract);
 // 회차를 고르지 않고 '다음에 나갈 청구서'에 서류를 붙인다
@@ -76,6 +79,7 @@ router.put('/:id/rounds/:no', checkWritePermission, updateRound);
 router.patch('/:id/rounds/:no/payment', checkWritePermission, updateRoundPayment);
 // [미납으로 처리] / [미납 취소] — 다음 청구서에 원금·이자를 바로 붙인다(dryRun이면 미리보기만)
 router.post('/:id/rounds/:no/unpaid', checkWritePermission, toggleRoundUnpaid);
+router.post('/:id/unpaid-notice', checkWritePermission, sendUnpaidNotice);
 router.post('/:id/rounds/:no/issue', checkWritePermission, upload.single('file'), issueRound);
 router.post('/:id/rounds/:no/attachments', checkWritePermission, upload.single('file'), addRoundAttachment);
 router.delete('/:id/rounds/:no/attachments/:index', checkWritePermission, removeRoundAttachment);

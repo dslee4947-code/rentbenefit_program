@@ -195,6 +195,9 @@ export const sendGuarantyMail = async ({ to, cc, mailSubject, mailBody, files })
 
 export const sendScrapFilingMail = async ({ to, cc, mailSubject, mailBody, files }) => sendTemplateMail({ to, cc, mailSubject, mailBody, files });
 
+/** 미납 고객 안내 메일(1차 안내·2차 최종 통보·3차 해지 통보). 화면 [보내기]로만 나간다 */
+export const sendUnpaidNoticeMail = async ({ to, cc, mailSubject, mailBody }) => sendTemplateMail({ to, cc, mailSubject, mailBody });
+
 /**
  * 청구서·안내 메일을 보내는 계정. 고객이 받는 메일의 보내는 사람이다(대표님 지정 2026-10-19: rent@sdibenefit.com).
  * 예전에는 설정이 없으면 연락처 동기화 계정(as@)으로 보냈는데, 고객에게 엉뚱한 주소로 나가므로 rent@로 고정한다.

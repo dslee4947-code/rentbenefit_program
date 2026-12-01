@@ -22,6 +22,7 @@ export const ACTIONS = Object.freeze({
   INVOICE_ISSUE: '청구서 발행',
   INVOICE_SEND: '청구서 발송',
   PAYMENT_UPDATE: '입금 입력',
+  UNPAID_NOTICE: '미납 안내 발송',
   ROUND_STATUS_CHANGE: '회차 상태 변경',
   NOTICE_REGISTER: '고지서 등록',
   VEHICLE_SERVICE_RECORD: '정비·검사 기록',

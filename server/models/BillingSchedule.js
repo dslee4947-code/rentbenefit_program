@@ -245,6 +245,21 @@ const BillingScheduleSchema = new Schema({
   // 연체 이자를 받지 않기로 한 계약
   interestWaived: { type: Boolean, default: false },
 
+  // 미납 고객에게 보낸 안내 메일(1차 안내·2차 최종 통보·3차 해지 통보). [미납 고객] 화면에서 버튼으로만 보낸다(대표님 2026-12-01)
+  unpaidNotices: [{
+    stage: Number,
+    sentAt: Date,
+    by: String,
+    to: String,
+    cc: String,
+    subject: String,
+    body: String,
+    amount: Number,
+    deadline: String, // 입금 기한(1·2차) 또는 반환 기한(3차) 'YYYY-MM-DD'
+    roundNos: [Number],
+    _id: false
+  }],
+
   /**
    * 1회차 일할 정산.
    *

@@ -20,6 +20,7 @@ import CompanyFundingView from './CompanyFundingView.jsx';
 import CompanyBookView from './CompanyBookView.jsx';
 import VehicleDepreciationView from './VehicleDepreciationView.jsx';
 import MonthlyBillingView from './MonthlyBillingView.jsx';
+import UnpaidCustomersView from './UnpaidCustomersView.jsx';
 import InvoiceArchiveView from './InvoiceArchiveView.jsx';
 import FineNoticeView from './FineNoticeView.jsx';
 import ContractFactView from './ContractFactView.jsx';
@@ -58,13 +59,13 @@ import {
   Wrench,
   Landmark,
   Archive,
-  Receipt, Tags, MailCheck, TrendingDown, Stamp, ClipboardList } from 'lucide-react';
+  Receipt, Tags, MailCheck, TrendingDown, Stamp, ClipboardList, AlertTriangle } from 'lucide-react';
 
 function AdminDashboard({ showToast, currentUser, onLogout, onUpdateUser }) {
   const getTabFromHash = () => {
     const hash = window.location.hash.replace('#/', '');
     // 메뉴를 새로 추가하면 여기에도 넣어야 한다. 빠지면 주소는 바뀌는데 화면은 대시보드로 되돌아간다.
-    const validTabs = ['dashboard', 'customers', 'inquiries', 'companies', 'quote-input', 'contract-register', 'contract-docs', 'delivery-prep', 'release-report', 'deposit-notice', 'vehicles', 'vehicle-service', 'calendar', 'users', 'billing', 'short-term-billing', 'contract-facts', 'contract-ends', 'return-guide', 'early-settlement', 'invoice-archive', 'fine-notices', 'ledgers', 'handbook', 'storage-settings', 'maintenance-rates', 'company-funding', 'company-book', 'vehicle-depreciation', 'short-term-rates', 'fleet-filings', 'mypage'];
+    const validTabs = ['dashboard', 'customers', 'inquiries', 'companies', 'quote-input', 'contract-register', 'contract-docs', 'delivery-prep', 'release-report', 'deposit-notice', 'vehicles', 'vehicle-service', 'calendar', 'users', 'billing', 'unpaid-customers', 'short-term-billing', 'contract-facts', 'contract-ends', 'return-guide', 'early-settlement', 'invoice-archive', 'fine-notices', 'ledgers', 'handbook', 'storage-settings', 'maintenance-rates', 'company-funding', 'company-book', 'vehicle-depreciation', 'short-term-rates', 'fleet-filings', 'mypage'];
     return validTabs.includes(hash) ? hash : 'dashboard';
   };
 
@@ -156,6 +157,8 @@ function AdminDashboard({ showToast, currentUser, onLogout, onUpdateUser }) {
     // 청구·정산과 회사 돈은 자금팀만 본다(대표님 2026-10-30). 사용자 권한 관리에서 '자금팀 메뉴'를 켠 사람에게만 보인다.
     isFinanceTeam && { label: '자금팀', items: [
       { id: 'billing', name: '장기렌트 청구서', icon: <FileText size={ICON_SIZE} /> },
+      // 청구서에서 '미납'이 된 고객에게 1차 안내·2차 최종 통보·3차 해지 통보 메일을 보낸다(대표님 2026-12-01)
+      { id: 'unpaid-customers', name: '미납 고객', icon: <AlertTriangle size={ICON_SIZE} /> },
       // 단기렌트·사고대차 차를 한 달 단위로 빌려주고 매달 청구하는 건(대표님 2026-11-03). 청구서는 장기렌트 청구서에서 발행한다
       { id: 'short-term-billing', name: '단기렌트 월 청구', icon: <Tags size={ICON_SIZE} /> },
       // 장기렌트 계약서엔 차량번호가 없어(출고 전 계약) 차량번호·차대번호가 든 증명원을 따로 만든다(대표님 2026-11-03)
@@ -557,6 +560,7 @@ function AdminDashboard({ showToast, currentUser, onLogout, onUpdateUser }) {
               {activeTab === 'vehicles' && '렌트차량 DB 관리'}
               {activeTab === 'vehicle-service' && '렌트 차량 AS'}
               {activeTab === 'billing' && '장기렌트 청구서'}
+              {activeTab === 'unpaid-customers' && '미납 고객'}
               {activeTab === 'contract-facts' && '계약사실 증명원'}
               {activeTab === 'contract-ends' && '계약종료 확인서'}
               {activeTab === 'return-guide' && '반납 시 안내사항'}
@@ -590,6 +594,7 @@ function AdminDashboard({ showToast, currentUser, onLogout, onUpdateUser }) {
               {activeTab === 'deposit-notice' && '보증금·선수금 입금 안내문을 버튼 하나로 고객 메일로 보냅니다.'}
               {activeTab === 'vehicles' && '전체 렌트 차량의 계약정보, 잔여일정, 담당 정비 내역을 상세 조회합니다.'}
               {activeTab === 'vehicle-service' && '차마다 다음 자동차검사·정기점검 날짜를 챙기고, 정비·수리 이력과 누적 수리비를 남깁니다. 수리 내역서를 올리면 작업 내역·금액이 정리됩니다.'}
+              {activeTab === 'unpaid-customers' && '청구서에서 미납이 된 고객에게 단계별(1차 안내 · 2차 최종 통보 · 3차 해지 통보) 메일을 만들어 보냅니다.'}
               {activeTab === 'billing' && '계약 건별 대여료 및 기타 추가 납입 항목을 취합하여 프리미엄 청구서를 발행 및 관리합니다.'}
               {activeTab === 'short-term-billing' && '단기렌트·사고대차 차를 월 단위로 빌려준 건을 등록합니다. 청구서는 장기렌트 청구서에서 발행하고, 입금은 그 차의 손익 원장에 들어갑니다.'}
               {activeTab === 'contract-facts' && '차량번호·차대번호가 든 계약사실 증명원과 상환스케쥴표를 만들어 계약서 폴더에 저장하거나 고객 메일로 보냅니다.'}
@@ -716,6 +721,9 @@ function AdminDashboard({ showToast, currentUser, onLogout, onUpdateUser }) {
               showToast={showToast}
               currentUser={currentUser}
             />
+          )}
+          {activeTab === 'unpaid-customers' && isFinanceTeam && (
+            <UnpaidCustomersView showToast={showToast} />
           )}
           {activeTab === 'short-term-billing' && isFinanceTeam && (
             <ShortTermBillingView

@@ -76,7 +76,7 @@ const extensionEndOf = (start, months) => {
   return x.toISOString().slice(0, 10);
 };
 const newOption = (termMonths = 12, deposit = '') => ({
-  termMonths, mileage: 20000, deposit, advancePayment: 0, takeoverPrice: '', discountRate: 0, consignmentFee: 0,
+  termMonths, mileage: 20000, deposit, advancePayment: 0, takeoverPrice: '', takeoverText: '', discountRate: 0, consignmentFee: 0,
   maintenance: false, calcMode: 'auto', monthlyFee: '', targetProfit: 0, include: true
 });
 
@@ -97,6 +97,10 @@ const carForCalc = (car, s) => ({
  * 월 렌트료와 목표 이익을 두 칸으로 받는다(대표님 2026-12-01).
  * 월 렌트료를 넣으면 그 값으로 이익을 구하고, 비워 두면 목표 이익(비우면 0 = 손익분기점)으로 월 렌트료를 자동 계산한다.
  */
+// 인수가 대신 적는 글(예: '자율 반납', 대표님 2026-12-01). 있으면 견적서·계약서·비교표에 금액 대신 이 글이 찍히고,
+// 인수가 금액 칸은 반납받은 차의 예상 시세(계산용)로만 쓴다.
+const takeoverTextOf = (o) => String(o?.takeoverText || '').trim();
+const AUTO_RETURN = '자율 반납';
 const feeModeOf = (o) => (String(o.monthlyFee ?? '').trim() !== '' && Number(o.monthlyFee) > 0 ? 'manual' : 'auto');
 const optForCalc = (o) => ({ ...o, calcMode: feeModeOf(o), discountRate: (Number(o.discountRate) || 0) / 100 });
 
@@ -163,6 +167,7 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
     months: r.calc.months, monthlyFee: r.calc.monthlyFee, takeoverPrice: r.calc.takeoverPrice,
     // 연장 안의 보증금·선수금(기존 보증금을 나눠 넣은 값)을 비교표에 보여 준다(대표님 2026-11-18)
     deposit: Number(r.calc.deposit) || 0, advancePayment: Number(r.calc.advancePayment) || 0,
+    takeoverText: takeoverTextOf(r.opt),
     maintenance: r.opt.maintenance === true, endDate: extensionEndOf(car.startDate, r.calc.months)
   }));
   const maturityData = compareMaturity({
@@ -456,7 +461,8 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
     startDate: car.startDate,
     termMonths: r.calc.months,
     monthlyFee: r.calc.monthlyFee,
-    takeoverPrice: r.calc.takeoverPrice,
+    takeoverPrice: takeoverTextOf(r.opt) ? 0 : r.calc.takeoverPrice,
+    takeoverText: takeoverTextOf(r.opt),
     advancePayment: r.calc.advancePayment,
     carPrice: r.calc.vehiclePrice,
     deposit: r.calc.deposit,
@@ -813,7 +819,24 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
               {inputRow('약정거리 (km/년)', (o, i) => <MoneyInput value={o.mileage} onChange={(e) => setOpt(i, { mileage: e.target.value })} style={optInput} />)}
               {inputRow('보증금', (o, i) => <MoneyInput value={o.deposit} onChange={(e) => setOpt(i, { deposit: e.target.value })} style={optInput} />)}
               {inputRow('선수금', (o, i) => <MoneyInput value={o.advancePayment} onChange={(e) => setOpt(i, { advancePayment: e.target.value })} style={optInput} />)}
-              {inputRow('인수가 (끝날 때)', (o, i) => <MoneyInput value={o.takeoverPrice} onChange={(e) => setOpt(i, { takeoverPrice: e.target.value })} style={optInput} />)}
+              {/* 인수가 대신 '자율 반납' 같은 글을 넣을 수 있다(대표님 2026-12-01). 글이 있으면 금액은 반납 차 예상 시세(계산용) */}
+              {inputRow('인수가 (끝날 때)', (o, i) => {
+                const text = takeoverTextOf(o);
+                return (
+                  <div>
+                    <MoneyInput value={o.takeoverPrice} onChange={(e) => setOpt(i, { takeoverPrice: e.target.value })} style={optInput}
+                      placeholder={text ? '반납 차 예상 시세' : '인수가'} />
+                    {text && <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.1rem' }}>위 금액은 계산용(반납받을 차 예상 시세) · 문서에는 안 찍힘</div>}
+                    <div style={{ display: 'flex', gap: '0.3rem', marginTop: '0.25rem', alignItems: 'center' }}>
+                      <input type="text" value={o.takeoverText || ''} onChange={(e) => setOpt(i, { takeoverText: e.target.value })}
+                        placeholder="글로 적기 (예: 자율 반납)" style={{ ...optInput, flex: 1, minWidth: 0, borderColor: text ? '#2563eb' : undefined }} />
+                      <button type="button" onClick={() => setOpt(i, { takeoverText: text === AUTO_RETURN ? '' : AUTO_RETURN })}
+                        title="인수가 대신 '자율 반납'으로 적기"
+                        style={{ ...btn(text === AUTO_RETURN), padding: '0.2rem 0.45rem', fontSize: '0.72rem', whiteSpace: 'nowrap' }}>자율 반납</button>
+                    </div>
+                  </div>
+                );
+              })}
               {inputRow('할인/면세율 (%)', (o, i) => <input type="number" step="0.1" value={o.discountRate} onChange={(e) => setOpt(i, { discountRate: e.target.value })} style={optInput} />)}
               {inputRow('탁송료', (o, i) => <MoneyInput value={o.consignmentFee} onChange={(e) => setOpt(i, { consignmentFee: e.target.value })} style={optInput} />)}
               {inputRow('정비', (o, i) => (
@@ -937,7 +960,7 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', flexWrap: 'wrap', padding: '0.6rem 0.8rem', borderRadius: '8px', background: 'var(--bg-main)' }}>
                   <div style={{ flex: '1 1 260px', fontSize: '0.86rem' }}>
                     <b style={{ fontSize: '0.95rem' }}>{i + 1}안</b>
-                    <span style={{ marginLeft: '0.6rem' }}>{r.calc.months || '-'}개월 · 월 <b>{won(r.calc.monthlyFee)}원</b> · 인수가 {won(r.calc.takeoverPrice)}원{r.opt.maintenance ? ' · 정비 포함' : ''}</span>
+                    <span style={{ marginLeft: '0.6rem' }}>{r.calc.months || '-'}개월 · 월 <b>{won(r.calc.monthlyFee)}원</b> · {takeoverTextOf(r.opt) || `인수가 ${won(r.calc.takeoverPrice)}원`}{r.opt.maintenance ? ' · 정비 포함' : ''}</span>
                     {why && <div style={{ fontSize: '0.75rem', color: '#b45309', marginTop: '0.15rem' }}>{why}</div>}
                   </div>
                   <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -1148,7 +1171,7 @@ function UsedRentSheet({ kind, car, rows, ageLimit, remark, createdBy }) {
                   <td style={num}>{won(calc.usedPrice)}</td>
                   <td style={num}>{won(calc.deposit)}</td>
                   <td style={num}>{won(calc.advancePayment)}</td>
-                  <td style={num}>{won(calc.takeoverPrice)}</td>
+                  <td style={takeoverTextOf(opt) ? { ...num, textAlign: 'center', fontWeight: 700, fontSize: '10.88px' } : num}>{takeoverTextOf(opt) || won(calc.takeoverPrice)}</td>
                   <td style={{ ...num, fontWeight: '700', color: '#111e38' }}>{won(calc.monthlyFee)}</td>
                 </tr>
                 <tr className="quote-sub-row" style={{ fontSize: '10.56px', height: '19.2px' }}>
@@ -1156,7 +1179,7 @@ function UsedRentSheet({ kind, car, rows, ageLimit, remark, createdBy }) {
                   <td colSpan={3} style={{ border: '1px solid #000' }}></td>
                   <td style={sub}>{rate(calc.deposit)}</td>
                   <td style={sub}>{rate(calc.advancePayment)}</td>
-                  <td style={sub}>{rate(calc.takeoverPrice)}</td>
+                  <td style={sub}>{takeoverTextOf(opt) ? '' : rate(calc.takeoverPrice)}</td>
                   <td style={{ border: '1px solid #000' }}></td>
                 </tr>
               </React.Fragment>

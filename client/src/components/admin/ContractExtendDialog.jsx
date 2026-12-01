@@ -60,6 +60,8 @@ function ContractExtendDialog({ contractId, onClose, onDone, showToast, initial 
           label: `${v.carModel || ''} ${v.plateNo || ''}`.trim(),
           monthlyFee: initial?.monthlyFee || v.monthlyFee || '',
           takeoverPrice: initial ? initial.takeoverPrice || '' : v.takeoverPrice || '',
+          // 인수가 대신 적는 글(예: '자율 반납', 대표님 2026-12-01). 있으면 인수가는 0으로 반영한다
+          takeoverText: initial?.takeoverText || '',
           before: v.monthlyFee || 0
         })));
       } catch {
@@ -96,7 +98,10 @@ function ContractExtendDialog({ contractId, onClose, onDone, showToast, initial 
         termMonths: Number(termMonths),
         advancePayment: Number(advancePayment) || 0,
         signedOverrideReason: !signedFile && overrideOn ? overrideReason.trim() : '',
-        vehicles: rows.map((r) => ({ vehicleId: r.vehicleId, monthlyFee: Number(r.monthlyFee), takeoverPrice: Number(r.takeoverPrice) || 0 }))
+        vehicles: rows.map((r) => {
+          const takeoverText = String(r.takeoverText || '').trim();
+          return { vehicleId: r.vehicleId, monthlyFee: Number(r.monthlyFee), takeoverPrice: takeoverText ? 0 : Number(r.takeoverPrice) || 0, takeoverText };
+        })
       }));
       if (signedFile) form.append('file', signedFile);
       const res = await fetch(`${API_HOST}/api/contracts/${contractId}/extend`, { method: 'POST', body: form });
@@ -163,13 +168,25 @@ function ContractExtendDialog({ contractId, onClose, onDone, showToast, initial 
                     </div>
                     <MoneyInput value={r.monthlyFee} placeholder="월 렌트료" style={input}
                       onChange={(e) => setRows((prev) => prev.map((x, j) => (j === i ? { ...x, monthlyFee: e.target.value } : x)))} />
-                    <MoneyInput value={r.takeoverPrice} placeholder="인수가" style={input}
-                      onChange={(e) => setRows((prev) => prev.map((x, j) => (j === i ? { ...x, takeoverPrice: e.target.value } : x)))} />
+                    <div>
+                      {String(r.takeoverText || '').trim() ? (
+                        <input type="text" value={r.takeoverText} placeholder="예: 자율 반납" style={{ ...input, borderColor: '#2563eb', fontWeight: 700 }}
+                          onChange={(e) => setRows((prev) => prev.map((x, j) => (j === i ? { ...x, takeoverText: e.target.value } : x)))} />
+                      ) : (
+                        <MoneyInput value={r.takeoverPrice} placeholder="인수가" style={input}
+                          onChange={(e) => setRows((prev) => prev.map((x, j) => (j === i ? { ...x, takeoverPrice: e.target.value } : x)))} />
+                      )}
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.74rem', marginTop: '0.2rem', cursor: 'pointer' }}>
+                        <input type="checkbox" checked={Boolean(String(r.takeoverText || '').trim())}
+                          onChange={(e) => setRows((prev) => prev.map((x, j) => (j === i ? { ...x, takeoverText: e.target.checked ? '자율 반납' : '' } : x)))} />
+                        인수가 대신 글로 (자율 반납)
+                      </label>
+                    </div>
                   </div>
                 ))}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
-                월 렌트료 · 인수가 순서입니다. 차는 새로 등록되지 않고, 손익 원장에도 같은 장부에 연장 구간으로 이어집니다.
+                월 렌트료 · 인수가 순서입니다. 인수가 대신 '자율 반납'처럼 글로 적으면 계약서에 그 글이 찍히고 인수가는 0원으로 반영됩니다. 차는 새로 등록되지 않고, 손익 원장에도 같은 장부에 연장 구간으로 이어집니다.
               </div>
             </div>
 

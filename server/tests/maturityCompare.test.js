@@ -99,3 +99,11 @@ test('비교표: 한 칸에 한 내용, 다성테크는 1안 24개월 월 268,00
   assert.deepEqual(third.rows.find((r) => r.label === '승계 수수료').cells, ['없음', '330,000원', '없음']);
   assert.deepEqual(third.rows.find((r) => r.label === '방법').cells, ['연장 견적 없음', '제3자 인수', '반납']);
 });
+
+test('연장 안 인수가에 "자율 반납"을 적으면 비교표 인수가 칸에 금액 대신 그 글이 찍힌다 (대표님 2026-12-01)', () => {
+  const m = compareMaturity({ rounds: CHEONGDAM, deposit: 0, takeoverPrice: 2506900 });
+  const { rows } = maturityTable({ m, ext: [{ months: 12, monthlyFee: 300000, takeoverPrice: 0, takeoverText: '자율 반납', deposit: 0, advancePayment: 0, maintenance: false, endDate: '2027-12-01' }], startDate: '2026-12-02' });
+  const row = rows.find((r) => r.label === '인수가');
+  assert.equal(row.cells[0], '자율 반납');
+  assert.equal(row.notes[0], '연장 만기 때');
+});

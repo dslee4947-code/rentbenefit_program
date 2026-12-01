@@ -206,7 +206,8 @@ export const buildExtensionValues = async (prev, body) => {
     carPrice: wonText(body.carPrice),
     deposit: wonText(deposit),
     advancePayment: wonText(body.advancePayment),
-    takeoverPrice: wonText(body.takeoverPrice),
+    // 인수가 대신 '자율 반납' 같은 글을 넣을 수 있다(대표님 2026-12-01)
+    takeoverPrice: String(body.takeoverText || '').trim() || wonText(body.takeoverPrice),
     monthlyFee: wonText(body.monthlyFee)
   });
   if (body.annualMileage) values.annualMileage = Number(body.annualMileage).toLocaleString('ko-KR');
@@ -310,7 +311,8 @@ export const createExtensionContractDocument = async (req, res) => {
       startDate: body.startDate ? String(body.startDate).slice(0, 10) : undefined,
       termMonths: fresh.termMonths,
       monthlyFee: Number(body.monthlyFee) || 0,
-      takeoverPrice: Number(body.takeoverPrice) || 0,
+      takeoverPrice: String(body.takeoverText || '').trim() ? 0 : Number(body.takeoverPrice) || 0,
+      takeoverText: String(body.takeoverText || '').trim(),
       carPrice: Number(body.carPrice) || 0,
       advancePayment: Number(body.advancePayment) || 0,
       deposit: Number(body.deposit) || 0,
@@ -434,6 +436,8 @@ export const extendContract = async (req, res) => {
       return res.status(400).json({ success: false, message: '차량마다 연장 월 렌트료를 입력해 주세요.' });
     }
 
+    // '자율 반납'처럼 인수가 대신 글을 넣은 차는 인수가 0으로 둔다(원장에 인수가 입금 줄이 생기지 않게)
+    const takeoverTextOf = (v) => String(v?.takeoverText || body.takeoverText || '').trim();
     const { base, seq, contractNo } = await extensionNumberOf(prev);
     const firstVehicleInput = input.get(String(vehicles[0]._id));
 
@@ -465,7 +469,8 @@ export const extendContract = async (req, res) => {
       pricing: {
         ...(prevObj.pricing || {}),
         monthlyFee: feeOf(vehicles[0]),
-        takeoverPrice: Number(firstVehicleInput.takeoverPrice) || 0,
+        takeoverPrice: takeoverTextOf(firstVehicleInput) ? 0 : Number(firstVehicleInput.takeoverPrice) || 0,
+        takeoverNote: takeoverTextOf(firstVehicleInput) || undefined,
         advancePayment: Number(body.advancePayment) || 0,
         // 승계. 예전 계약은 보증금이 차량에만 적힌 경우가 있다(125호2333)
         deposit: prevObj.pricing?.deposit || vehicles.reduce((s, v) => s + (Number(v.deposit) || 0), 0),
@@ -517,7 +522,7 @@ export const extendContract = async (req, res) => {
       const vin = input.get(String(v._id));
       v.contract = saved._id;
       v.monthlyFee = feeOf(v);
-      v.takeoverPrice = Number(vin.takeoverPrice) || 0;
+      v.takeoverPrice = takeoverTextOf(vin) ? 0 : Number(vin.takeoverPrice) || 0;
       if (v.monthlyPaymentDay) v.rentBillingDate = firstDueOf(v.monthlyPaymentDay);
       if (v.status === '계약중' || v.status === '거래완료') v.status = '장기렌트';
       // eslint-disable-next-line no-await-in-loop

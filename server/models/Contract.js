@@ -172,6 +172,7 @@ const ContractSchema = new Schema({
     deposit: Number,
     advancePayment: Number,
     takeoverPrice: Number,
+    takeoverNote: String, // 인수가 대신 적는 말(예: '자율 반납', 대표님 2026-12-01). 있으면 인수가는 0이고 문서에 이 글을 찍는다
     monthlyFee: Number, // 월 대여료 / 월 납입금
     paymentTerm: Number, // 기간 (월 납입금 납부 개월 수)
     monthlyFeeTotal: Number, // 월 납입금 계

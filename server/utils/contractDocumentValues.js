@@ -112,7 +112,8 @@ export const buildContractValues = (contract) => {
   set('carPrice', won(info.vehiclePrice || pricing.basePrice || vehicle?.carPrice || quote?.totalPrice), 'contract');
   set('deposit', won(pricing.deposit ?? qp.deposit), 'contract');
   set('advancePayment', won(pricing.advancePayment ?? qp.advancePayment), 'contract');
-  set('takeoverPrice', won(pricing.takeoverPrice ?? qp.takeoverPrice), 'contract');
+  // '자율 반납'처럼 인수가 대신 적은 글이 있으면 그 글을 찍는다(대표님 2026-12-01)
+  set('takeoverPrice', pricing.takeoverNote || won(pricing.takeoverPrice ?? qp.takeoverPrice), 'contract');
   set('monthlyFee', won(pricing.monthlyFee || qp.monthlyFee || vehicle?.monthlyFee), 'contract');
 
   const maint = info.maintenance || {};

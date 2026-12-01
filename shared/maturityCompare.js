@@ -154,8 +154,9 @@ export const maturityTable = ({ m, ext = [], startDate = '', thirdParty = false,
     }] : []),
     // 괄호로 덧붙이던 설명은 칸 아래에 작게(notes)
     {
-      ...row('인수가', { ext: (o) => (o?.takeoverPrice > 0 ? wonText(o.takeoverPrice) : '없음'), takeover: () => wonText(t.price), return: () => '없음' }),
-      notes: cols.map((c) => (c.kind === 'ext' && c.o?.takeoverPrice > 0 ? '연장 만기 때' : ''))
+      // 연장 안에 인수가 대신 '자율 반납' 같은 글을 적었으면 그 글을 보여 준다(대표님 2026-12-01)
+      ...row('인수가', { ext: (o) => (o?.takeoverText ? o.takeoverText : o?.takeoverPrice > 0 ? wonText(o.takeoverPrice) : '없음'), takeover: () => wonText(t.price), return: () => '없음' }),
+      notes: cols.map((c) => (c.kind === 'ext' && (c.o?.takeoverText || c.o?.takeoverPrice > 0) ? '연장 만기 때' : ''))
     },
     {
       ...row('월 렌트료', { ext: (o) => (o ? wonText(o.monthlyFee) : '-'), takeover: () => '없음', return: () => '없음' }),

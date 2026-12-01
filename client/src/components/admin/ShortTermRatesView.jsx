@@ -596,12 +596,118 @@ function Calculator({ cars, policy, holidays, regions }) {
 
 // ───────────────────────── 사고대차
 
+// 사고대차 보험사 기준표 한 장. 단기렌트 요금표와 같은 양식(남색 머리글, 금색 선, 로고).
+const ACC_DAYS = [1, 3, 5, 7, 10, 14, 30];
+const ACC_CSS = `
+  .acc-sheet-table { width: 100%; border-collapse: collapse; font-size: 14.4px; color: #334155; background: #fff;
+    border-top: 3px solid ${SHEET_NAVY}; border-bottom: 3px solid ${SHEET_NAVY}; }
+  .acc-sheet-table th { background: ${SHEET_NAVY}; color: #fff; font-weight: 800; padding: 8px 6px; text-align: center;
+    border-right: 1px solid ${SHEET_GOLD}; border-bottom: 1px solid ${SHEET_GOLD}; white-space: nowrap; }
+  .acc-sheet-table th.sub { background: #1f2d4d; font-size: 13.2px; font-weight: 700; }
+  .acc-sheet-table td { height: 42px; padding: 0 10px; border-bottom: 1px solid #e9e6e0; border-right: 1px solid ${SHEET_GOLD}; white-space: nowrap; }
+  .acc-sheet-table th:last-child, .acc-sheet-table td:last-child { border-right: none; }
+  .acc-sheet-table td.c { text-align: center; }
+  .acc-sheet-table td.n { text-align: right; }
+  .acc-sheet-table td.size { color: ${SHEET_NAVY}; font-weight: 800; background: #f3eee6; text-align: center; }
+  .acc-sheet-table td.grade { color: ${SHEET_GOLD}; font-weight: 800; font-size: 16px; text-align: center; }
+  .acc-sheet-table td.first { color: ${SHEET_NAVY}; font-weight: 800; }
+  .acc-sheet-table td.sum { color: ${SHEET_NAVY}; font-weight: 800; }
+  .acc-sheet-table tbody tr.even td:not(.size) { background: #f9f8f6; }
+  .acc-sheet-title { color: ${SHEET_NAVY}; font-size: 16px; font-weight: 800; margin: 0 0 8px; }
+  .acc-sheet-title span { color: ${SHEET_GOLD}; font-size: 13px; font-weight: 600; margin-left: 8px; }
+`;
+
+const ccRangeText = (all, i) => {
+  const g = all[i];
+  const from = i === 0 ? null : all[i - 1].ccMax + 1;
+  if (g.ccMax === null || g.ccMax === undefined || !Number.isFinite(g.ccMax)) return `${toCommaString(from)}cc 이상`;
+  if (from === null) return `${toCommaString(g.ccMax)}cc 이하`;
+  return `${toCommaString(from)} ~ ${toCommaString(g.ccMax)}cc`;
+};
+
+function AccidentSheet({ sheetRef, table }) {
+  const sizeSpan = (i) => (table[i - 1]?.size === table[i].size ? 0 : table.filter((x, j) => j >= i && x.size === table[i].size).length);
+  const sizeCell = (g, i) => {
+    const span = sizeSpan(i);
+    return span ? <td rowSpan={span} className="size">{g.size}<div style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748b' }}>운행연한 {g.lifeYears}년</div></td> : null;
+  };
+  return (
+    <>
+      <style dangerouslySetInnerHTML={{ __html: SHEET_CSS + ACC_CSS }} />
+      <div ref={sheetRef} className="print-fit" style={{ maxWidth: '900px', margin: '0 auto', background: '#fff', padding: '10px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', marginTop: '4.8px', borderBottom: `2px solid ${SHEET_GOLD}`, paddingBottom: '9.6px' }}>
+          <div style={{ width: '150px' }}><span style={{ fontSize: '17.6px', fontWeight: 800, color: SHEET_NAVY }}>(주)렌트베네핏</span></div>
+          <h2 style={{ fontWeight: 800, fontSize: '27.2px', color: SHEET_NAVY, margin: 0, letterSpacing: '1px', flex: 1, textAlign: 'center' }}>사고대차 대차료 기준표</h2>
+          <div style={{ width: '150px', display: 'flex', justifyContent: 'flex-end' }}><img src="/logo.png" alt="RENT BENefit" style={{ height: '32px', width: 'auto', objectFit: 'contain' }} /></div>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '10px', fontSize: '13.76px', fontWeight: 700, color: SHEET_NAVY }}>
+          <span><span style={{ color: SHEET_GOLD, marginRight: '8px' }}>기준</span>보험사 통상의 요금 · 피해 차량 배기량 등급 · 단위 원</span>
+          <span style={{ color: '#555', fontWeight: 500 }}>작성일 {ymdText(new Date())}</span>
+        </div>
+
+        <div className="acc-sheet-title">① 1일 요금 · 시간 요금<span>대차 일차에 따라 1일 요금이 내려갑니다</span></div>
+        <table className="acc-sheet-table">
+          <thead>
+            <tr>
+              <th rowSpan={2}>규모</th><th rowSpan={2}>등급</th><th rowSpan={2}>배기량</th>
+              <th colSpan={4}>1일 요금 (일차별)</th><th colSpan={3}>시간 요금</th>
+            </tr>
+            <tr>
+              {['1~2일차', '3~4일차', '5~6일차', '7일차 이상', '6시간', '10시간', '12시간'].map((h) => <th key={h} className="sub">{h}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {table.map((g, i) => (
+              <tr key={g.grade} className={i % 2 ? 'even' : undefined}>
+                {sizeCell(g, i)}
+                <td className="grade">{g.grade}</td>
+                <td className="c">{ccRangeText(table, i)}</td>
+                <td className="n first">{won(g.d1)}</td><td className="n">{won(g.d3)}</td><td className="n">{won(g.d5)}</td><td className="n">{won(g.d7)}</td>
+                <td className="n">{won(g.h6)}</td><td className="n">{won(g.h10)}</td><td className="n">{won(g.h12)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="acc-sheet-title" style={{ marginTop: '20px' }}>② 대차 일수별 합계<span>위 일차별 요금을 더한 금액</span></div>
+        <table className="acc-sheet-table">
+          <thead>
+            <tr><th>규모</th><th>등급</th>{ACC_DAYS.map((d) => <th key={d}>{d}일</th>)}</tr>
+          </thead>
+          <tbody>
+            {table.map((g, i) => (
+              <tr key={g.grade} className={i % 2 ? 'even' : undefined}>
+                {sizeCell(g, i)}
+                <td className="grade">{g.grade}</td>
+                {ACC_DAYS.map((d) => <td key={d} className={`n${d === 30 ? ' sum' : ''}`}>{won(insurerAmountFor(g, d))}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div style={{ marginTop: '16px', background: '#fdfbfa', border: `1px dashed ${SHEET_GOLD}`, padding: '10px 14px', fontSize: '12.8px', color: '#444', lineHeight: 1.8 }}>
+          * 보험사는 <b>피해 차량</b>의 배기량 등급으로 대차료를 지급합니다.<br />
+          * 피해 차량이 운행연한(경·소·중형 5년, 대형 8년)을 넘으면 같은 규모의 가장 낮은 등급 요금을 적용합니다.<br />
+          * 하이브리드 차량은 배기량이 아니라 같은 모델 내연기관 차량의 등급을 적용합니다(2022년 10월부터).<br />
+          * 일수별 합계 예) C등급 3일 = {won(table[2]?.d1)} × 2일 + {won(table[2]?.d3)} × 1일 = {won(insurerAmountFor(table[2], 3))}원
+        </div>
+      </div>
+    </>
+  );
+}
+
 function Accident({ data, cars, contacts, setContacts, canEdit, saving, onSave, onGrade }) {
   const setC = (i, key, v) => setContacts((prev) => prev.map((c, j) => (j === i ? { ...c, [key]: v } : c)));
+  const sheetRef = useRef(null);
+  const print = () => printFitted(sheetRef.current, { orientation: 'portrait', title: `렌트베네핏_사고대차_기준표_${ymdText(new Date())}` });
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      <div style={card}>
-        <div style={{ fontWeight: 800, marginBottom: '0.4rem' }}>사고대차 보험사 기준표 (통상의 요금, 원/일)</div>
+      <div className="no-print" style={card}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.4rem' }}>
+          <span style={{ fontWeight: 800 }}>사고대차 보험사 기준표 (통상의 요금, 원/일)</span>
+          <button type="button" style={btn(false)} onClick={print}><Printer size={14} /> 기준표 인쇄·PDF</button>
+        </div>
         <p style={{ margin: '0 0 0.6rem', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
           보험사는 <b>피해 차량</b>의 배기량 등급으로 대차료를 줍니다. 피해 차량이 운행연한(경·소·중형 5년, 대형 8년)을 넘으면 그 규모의 최저 등급으로 줍니다.
         </p>
@@ -623,7 +729,7 @@ function Accident({ data, cars, contacts, setContacts, canEdit, saving, onSave, 
         </div>
       </div>
 
-      <div style={card}>
+      <div className="no-print" style={card}>
         <div style={{ fontWeight: 800, marginBottom: '0.4rem' }}>우리 차를 사고대차로 내보내면</div>
         <p style={{ margin: '0 0 0.6rem', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
           같은 급 피해 차량에 내보낸다고 보고, 우리 차 등급의 보험사 기준 대차료를 단기렌트 요금과 견줍니다. 30일 사고대차 = 보험사 기준으로 30일 대차료 합계.
@@ -663,7 +769,7 @@ function Accident({ data, cars, contacts, setContacts, canEdit, saving, onSave, 
         </div>
       </div>
 
-      <div style={card}>
+      <div className="no-print" style={card}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
           <span style={{ fontWeight: 800 }}>공업사별 보험 담당자</span>
           {canEdit && (
@@ -689,6 +795,14 @@ function Accident({ data, cars, contacts, setContacts, canEdit, saving, onSave, 
             </tbody>
           </table>
         )}
+      </div>
+
+      <div className="st-sheet-section" style={card}>
+        <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.6rem' }}>
+          <span style={{ fontWeight: 800 }}>기준표 한 장 (인쇄·PDF 모양)</span>
+          <button type="button" style={{ ...btn(true), background: SHEET_NAVY }} onClick={print}><Printer size={14} /> 인쇄하기 / PDF 다운로드</button>
+        </div>
+        <AccidentSheet sheetRef={sheetRef} table={data.insurerTable} />
       </div>
     </div>
   );

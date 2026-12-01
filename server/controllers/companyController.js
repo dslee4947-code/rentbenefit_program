@@ -319,6 +319,22 @@ export const getCompanyCustomers = async (req, res) => {
       };
     });
 
+    // 엑셀 대장으로 옮긴 법인 대부분은 고객 카드에 소속 법인이 적혀 있지 않고, 계약에만 법인과 고객이 함께 들어 있다
+    // (2026-12-01 동천에스씨 등 53곳). 계약서 등록(?withContracts=1)에서는 소속으로 찾은 고객이 없으면
+    // 이 법인 계약의 고객을 최근 계약 순으로 돌려준다. 법인 관리의 '소속 고객' 목록은 그대로 둔다.
+    if (!result.length && req.query.withContracts === '1') {
+      const contracts = await Contract.find({ companyId: req.params.id, customer: { $ne: null } })
+        .sort({ contractDate: -1 }).select('customer').lean();
+      const ids = [...new Set(contracts.map((c) => String(c.customer)))];
+      const found = await Customer.find({ _id: { $in: ids } },
+        'customerId name surname givenName contactName contactPhone mobilePhone email').lean();
+      const byId = new Map(found.map((c) => [String(c._id), c]));
+      for (const id of ids) {
+        const c = byId.get(id);
+        if (c) result.push({ ...c, role: '', isPrimary: false, fromContract: true });
+      }
+    }
+
     res.json(result);
   } catch (error) {
     res.status(500).json({ message: error.message });

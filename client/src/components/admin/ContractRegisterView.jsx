@@ -477,7 +477,7 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
     try {
       const [companyRes, companyCustomersRes, docsRes] = await Promise.all([
         fetch(`${API_HOST}/api/companies/${companyId}`),
-        fetch(`${API_HOST}/api/companies/${companyId}/customers`),
+        fetch(`${API_HOST}/api/companies/${companyId}/customers?withContracts=1`),
         fetch(`${API_HOST}/api/companies/${companyId}/documents?docType=통장사본`)
       ]);
       const company = companyRes.ok ? await companyRes.json() : null;
@@ -845,7 +845,7 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
   const handleSelectCompanySuggestion = async (company) => {
     setShowSuggestions(false);
     try {
-      const res = await fetch(`${API_HOST}/api/companies/${company._id}/customers`);
+      const res = await fetch(`${API_HOST}/api/companies/${company._id}/customers?withContracts=1`);
       const companyCustomers = res.ok ? await res.json() : [];
       const contact = pickCompanyContact(companyCustomers);
       if (!contact) {

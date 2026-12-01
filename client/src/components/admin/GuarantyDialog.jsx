@@ -62,13 +62,25 @@ export default function GuarantyDialog({ doc, values, locked, onChange, onClose,
     return () => { alive = false; clearTimeout(t); };
   }, [doc._id, query]);
 
-  const download = () => {
+  const download = async () => {
     if (!pdf.url) return;
     const a = document.createElement('a');
     a.href = pdf.url;
     a.download = `연대보증서_${values.partyName || ''}_${values.contractNo || doc?.contract?.contractNo || ''}.pdf`;
     a.click();
     showToast?.('연대보증서를 받았습니다. 메일로 보내고 원본을 회수해 주세요.', 'success');
+    // 받은 연대보증서도 계약 폴더(OneDrive)에 남긴다(대표님 2026-12-01). 저장이 안 돼도 받기는 이미 끝났다
+    try {
+      const res = await fetch(`${API_HOST}/api/contract-documents/${doc._id}/guaranty-pdf/save`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guarantorName: guarantor, guarantyMax: max })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!data.success) showToast?.(data.message || '연대보증서를 계약서 폴더에 저장하지 못했습니다.', 'error');
+    } catch {
+      showToast?.('연대보증서를 계약서 폴더에 저장하지 못했습니다(서버 통신 오류).', 'error');
+    }
   };
 
   const send = async () => {
@@ -85,6 +97,7 @@ export default function GuarantyDialog({ doc, values, locked, onChange, onClose,
       if (!res.ok || !data.success) throw new Error(data.message || '메일을 보내지 못했습니다.');
       setLast({ to: data.to, cc: mail.cc, sentAt: data.sentAt });
       showToast?.(`연대보증서를 ${data.to}로 보냈습니다. 원본 회수를 챙겨 주세요.`, 'success');
+      if (data.warning) showToast?.(data.warning, 'error');
     } catch (e) {
       showToast?.(e.message, 'error');
     } finally {

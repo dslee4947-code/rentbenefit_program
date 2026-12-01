@@ -3,7 +3,7 @@ import { Search, Printer, Copy, FileText, X, CheckSquare } from 'lucide-react';
 import { korDate, PAGE_W, LINE } from '../../utils/endDocStyle.js';
 import { originOf } from '../../utils/contractEnd.js';
 import { RETURN_CHECKLIST, defaultReturnGuide, returnGuideLines, returnGuideText } from '../../utils/returnGuide.js';
-import { printFitted } from '../../utils/printFit.js';
+import { printFitted, makeFittedPdf } from '../../utils/printFit.js';
 import { A4Page, Band, DocHead, PairTable } from './EndDocParts.jsx';
 
 const API_HOST = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : `http://${window.location.hostname}:5000`);
@@ -103,9 +103,26 @@ export default function ReturnGuideView({ showToast }) {
     }));
   };
 
-  const print = () => {
+  const print = async () => {
     const name = `차량반납안내_${form.party || '고객'}_${form.plateNo || ''}`.replace(/\s+/g, '');
     printFitted(sheetRef.current, { orientation: 'portrait', marginMm: 0, title: name });
+    // 인쇄한 안내문을 회사 폴더의 08.계약만료시준비서류 > 차량번호 폴더에도 남긴다(대표님 2026-12-01).
+    // 저장이 안 돼도 인쇄는 그대로다
+    if (!form.party.trim() || !form.plateNo.trim()) { showToast?.('임차인명·차량번호가 없어 안내문 파일은 남기지 않았습니다.', 'warning'); return; }
+    try {
+      const blob = await makeFittedPdf(sheetRef.current, { orientation: 'portrait', marginMm: 0, onePage: true });
+      const fd = new FormData();
+      fd.append('file', blob, 'return-guide.pdf');
+      fd.append('kind', 'expiry');
+      fd.append('partyName', form.party.trim());
+      fd.append('subFolder', form.plateNo.trim());
+      fd.append('fileName', `${name}_${todayYmd()}.pdf`);
+      const res = await fetch(`${API_HOST}/api/documents/save`, { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!data.success) showToast?.(data.message || '안내문 파일을 남기지 못했습니다.', 'warning');
+    } catch {
+      showToast?.('안내문 파일을 남기지 못했습니다. 인쇄는 그대로 진행됩니다.', 'warning');
+    }
   };
   const copyText = async () => {
     try {

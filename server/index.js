@@ -31,6 +31,7 @@ import vehicleServiceRoutes from './routes/vehicleServiceRoutes.js';
 import excelSyncRoutes from './routes/excelSyncRoutes.js';
 import { templateRouter as contractTemplateRoutes, documentRouter as contractDocumentRoutes } from './routes/contractDocumentRoutes.js';
 import deliveryDocsRoutes from './routes/deliveryDocsRoutes.js';
+import documentRoutes from './routes/documentRoutes.js';
 import { runExcelAutoSync, isExcelAutoSyncEnabled } from './utils/excelAutoSync.js';
 
 // Load environment variables
@@ -247,6 +248,7 @@ app.use('/api/excel-sync', protect, excelSyncRoutes);
 app.use('/api/contract-templates', protect, contractTemplateRoutes);
 app.use('/api/contract-documents', protect, contractDocumentRoutes);
 app.use('/api/delivery-docs', protect, deliveryDocsRoutes);
+app.use('/api/documents', protect, documentRoutes);
 
 // Client-side routing: any non-/api request falls through to the SPA entry point
 if (serveClient) {

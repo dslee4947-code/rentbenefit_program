@@ -174,6 +174,14 @@ function DocumentEditor({ docId, onBack, showToast, canWrite }) {
     a.download = pdfNameOf(doc);
     a.click();
     if (temp) setTimeout(() => URL.revokeObjectURL(url), 5000);
+    // 받은 계약서는 계약 폴더(OneDrive)에도 남긴다(대표님 2026-12-01). 저장이 안 돼도 받기는 이미 끝났다
+    try {
+      const res = await fetch(`${API_HOST}/api/contract-documents/${docId}/pdf/save`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      showToast?.(data.message || (data.success ? '계약서 폴더에 저장했습니다.' : 'PDF는 받았지만 계약서 폴더에 저장하지 못했습니다.'), data.success ? 'success' : 'error');
+    } catch {
+      showToast?.('PDF는 받았지만 계약서 폴더에 저장하지 못했습니다(서버 통신 오류).', 'error');
+    }
   };
   const setValue = (key, next) => {
     setValues((prev) => ({ ...prev, [key]: next }));

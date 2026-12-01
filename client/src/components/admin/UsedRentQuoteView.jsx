@@ -424,12 +424,31 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
   };
 
   /** 만기 비교표만 A4 한 장으로 인쇄한다. 견적서와 같은 인쇄 틀이라 찍는 동안 견적서는 숨긴다 */
-  const printMaturity = () => {
+  const printMaturity = async () => {
     if (!car.contractId) { showToast?.('지금 계약 중인 차를 [찾기]로 골라 주세요.', 'error'); return; }
+    const title = `계약만기안내_${car.partyName || '고객'}_${car.plateNo || ''}_${todayYmd()}`;
     document.body.classList.add('print-maturity');
     const done = () => { document.body.classList.remove('print-maturity'); window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
-    printFitted(maturityRef.current, { orientation: 'portrait', marginMm: 0, title: `계약만기안내_${car.partyName || '고객'}_${car.plateNo || ''}_${todayYmd()}` });
+    printFitted(maturityRef.current, { orientation: 'portrait', marginMm: 0, title });
+    // 인쇄한 비교표를 계약 폴더의 13.계약 연장 안내문에도 남긴다(대표님 2026-12-01). 저장이 안 돼도 인쇄는 그대로다
+    if (currentUser?.role === 'viewer') return;
+    try {
+      document.body.classList.add('pdf-making');
+      const blob = await makeFittedPdf(maturityRef.current, { orientation: 'portrait', marginMm: 0, onePage: true });
+      const fd = new FormData();
+      fd.append('file', blob, 'maturity.pdf');
+      fd.append('kind', 'renewal');
+      fd.append('contractId', car.contractId);
+      fd.append('fileName', `${title}.pdf`);
+      const res = await fetch(`${API_HOST}/api/documents/save`, { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!data.success) showToast?.(data.message || '비교표 파일을 남기지 못했습니다.', 'warning');
+    } catch {
+      showToast?.('비교표 파일을 남기지 못했습니다. 인쇄는 그대로 진행됩니다.', 'warning');
+    } finally {
+      document.body.classList.remove('pdf-making');
+    }
   };
 
   // 연장 계약서·연장 반영에 넘기는 한 안의 조건

@@ -462,9 +462,12 @@ const pickEndDoc = (req, d) => {
   return { kind, docs, plates: docs.map((x) => x.plateNo).join(',') };
 };
 
+// 중도해지 서류는 09.중도해지, 만기 인수·반납 서류는 08.계약만료시준비서류에 넣는다(대표님 2026-12-01)
+const END_FOLDER_KIND = { early: 'termination', settlement: 'termination', takeover: 'expiry', return: 'expiry' };
+
 const storeEndDoc = (req, d, { kind, plates }) => saveDocument({
   partyName: d.party.name,
-  kind: 'contract',
+  kind: END_FOLDER_KIND[kind] || 'contract',
   subFolder: d.docFolderName,
   fileName: `${END_KIND_NAME[kind]}_${d.party.name}_${plates}_${todayKst()}.pdf`,
   fileBuffer: req.file.buffer

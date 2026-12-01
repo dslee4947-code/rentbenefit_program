@@ -12,6 +12,9 @@ import { looksLikeResidentRegistrationNumber } from '../utils/validators.js';
 import { logActivity, ACTIONS } from '../utils/activityLog.js';
 import { buildExtensionValues } from './contractLifecycleController.js';
 import { linkCompanyFromDocument } from '../utils/linkCompanyFromDocument.js';
+import { saveDocument } from '../utils/documentStorageService.js';
+import { stripHonorific } from '../utils/personName.js';
+import { kstYmd } from './deliveryDocsController.js';
 
 const KIND = '장기렌트';
 // 목록에서는 무거운 해석 결과(칸·글상자·원문)를 빼고 보낸다
@@ -315,32 +318,82 @@ const cachedById = async (Model, filter, key) => {
 };
 
 /**
+ * 계약서 PDF를 만든다. 화면에서 보기·받기와 OneDrive 저장이 같이 쓴다.
+ * @returns {Promise<{doc: object, pdf: Uint8Array, name: string, contractNo: string, partyName: string}|{status: number, message: string}>}
+ */
+const makeDocumentPdf = async (id) => {
+  const doc = await ContractDocument.findById(id).populate({ path: 'contract', select: 'contractNo' }).lean();
+  if (!doc) return { status: 404, message: '계약서를 찾을 수 없습니다.' };
+  const template = await cachedById(ContractTemplate, { _id: doc.template }, 'tpl');
+  const base = await cachedById(ContractTemplatePdf, { template: doc.template }, 'base');
+  if (!template || !base) {
+    return { status: 409, message: '이 양식의 PDF 바탕이 아직 없습니다. 엑셀이 있는 PC에서 server/scripts/build-contract-pdf-base.js를 실행해 주세요.' };
+  }
+  // 연장 계약서는 1·2장 위에 '연장 계약 · 이전 계약번호 · 연장 기간 · 보증금 승계'를 찍는다
+  const note = doc.extensionTerms?.note;
+  const notes = note ? [{ page: 1, text: note }, { page: 2, text: note }] : [];
+  const contractNo = doc.values?.contractNo || doc.contract?.contractNo;
+  const values = { ...(doc.values || {}), contractNo };
+  const pdf = await buildContractPdf({ template, base, values, documentDate: doc.documentDate || doc.createdAt, notes });
+  const party = String(values.partyName || '').trim();
+  const name = `장기렌트_${party ? `${party}_` : ''}${contractNo || doc._id}${note ? '_연장' : ''}.pdf`.replace(/[\/:*?"<>|]+/g, ' ');
+  return { doc, pdf, name, contractNo, partyName: party };
+};
+
+/**
+ * 계약에서 만든 서류를 계약 폴더의 01.계약서에 저장한다(대표님 2026-12-01: 만든 서류는 모두 OneDrive에 남긴다).
+ * 폴더는 회사 폴더 연결표가 정한다. 회사명(없으면 고객명)과 계약 폴더 이름만 넘긴다.
+ * 반영 전 연장 계약서는 새 계약번호로 폴더를 잡는다(이전 계약 폴더에 섞이지 않게).
+ */
+const storeContractPdf = async ({ doc, contractNo, partyName, pdf, name }) => {
+  const contractId = doc.contract?._id || doc.contract;
+  const contract = contractId
+    ? await Contract.findById(contractId).select('contractNo docFolderName companyId customer')
+      .populate('companyId', 'name').populate('customer', 'name').lean()
+    : null;
+  const party = contract?.companyId?.name || stripHonorific(contract?.customer?.name || '') || partyName;
+  if (!party) throw new Error('계약자 이름이 없어 폴더를 정하지 못했습니다.');
+  const no = contractNo || contract?.contractNo || '';
+  return saveDocument({
+    partyName: party,
+    kind: 'contract',
+    subFolder: doc.extensionPending ? no : (contract?.docFolderName || no),
+    contractNo: no,
+    fileName: name.replace(/\.pdf$/, `_${kstYmd(new Date())}.pdf`),
+    fileBuffer: Buffer.from(pdf)
+  });
+};
+
+/**
  * 계약서 PDF. 엑셀이 만든 빈 계약서 PDF 위에 계약 값을 찍는다(utils/contractPdf.js). 모양이 원본 계약서와 같다.
  * @route GET /api/contract-documents/:id/pdf  (?download=1 이면 파일로 받기)
  */
 export const getDocumentPdf = async (req, res) => {
   try {
-    const doc = await ContractDocument.findById(req.params.id).populate({ path: 'contract', select: 'contractNo' }).lean();
-    if (!doc) return res.status(404).json({ success: false, message: '계약서를 찾을 수 없습니다.' });
-    const template = await cachedById(ContractTemplate, { _id: doc.template }, 'tpl');
-    const base = await cachedById(ContractTemplatePdf, { template: doc.template }, 'base');
-    if (!template || !base) {
-      return res.status(409).json({ success: false, message: '이 양식의 PDF 바탕이 아직 없습니다. 엑셀이 있는 PC에서 server/scripts/build-contract-pdf-base.js를 실행해 주세요.' });
-    }
-    // 연장 계약서는 1·2장 위에 '연장 계약 · 이전 계약번호 · 연장 기간 · 보증금 승계'를 찍는다
-    const note = doc.extensionTerms?.note;
-    const notes = note ? [{ page: 1, text: note }, { page: 2, text: note }] : [];
-    const contractNo = doc.values?.contractNo || doc.contract?.contractNo;
-    const values = { ...(doc.values || {}), contractNo };
-    const pdf = await buildContractPdf({ template, base, values, documentDate: doc.documentDate || doc.createdAt, notes });
-    const party = String(values.partyName || '').trim();
-    const name = `장기렌트_${party ? `${party}_` : ''}${contractNo || doc._id}${note ? '_연장' : ''}.pdf`.replace(/[\/:*?"<>|]+/g, ' ');
+    const made = await makeDocumentPdf(req.params.id);
+    if (!made.pdf) return res.status(made.status).json({ success: false, message: made.message });
     res.set('Content-Type', 'application/pdf');
-    res.set('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`);
+    res.set('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(made.name)}`);
     res.set('Cache-Control', 'no-store');
-    res.send(Buffer.from(pdf));
+    res.send(Buffer.from(made.pdf));
   } catch (error) {
     res.status(500).json({ success: false, message: `PDF를 만들지 못했습니다: ${error.message}` });
+  }
+};
+
+/**
+ * 계약서 PDF를 계약 폴더(OneDrive)에 저장한다. 화면의 [PDF 받기]가 내려받은 뒤 부른다.
+ * 미리보기는 칸을 고칠 때마다 다시 만들어지므로 저장은 여기서만 한다.
+ * @route POST /api/contract-documents/:id/pdf/save
+ */
+export const saveDocumentPdf = async (req, res) => {
+  try {
+    const made = await makeDocumentPdf(req.params.id);
+    if (!made.pdf) return res.status(made.status).json({ success: false, message: made.message });
+    const saved = await storeContractPdf(made);
+    res.json({ success: true, fileName: saved.fileName, savedPath: saved.localPath, message: `${saved.fileName}을(를) 계약서 폴더에 저장했습니다.` });
+  } catch (error) {
+    res.status(500).json({ success: false, message: `계약서 폴더에 저장하지 못했습니다: ${error.message}` });
   }
 };
 
@@ -373,6 +426,26 @@ export const getGuarantyPdf = async (req, res) => {
     res.send(Buffer.from(made.pdf));
   } catch (error) {
     res.status(500).json({ success: false, message: `연대보증서를 만들지 못했습니다: ${error.message}` });
+  }
+};
+
+/** 연대보증서를 계약 폴더의 01.계약서에 저장한다. 메일로 보낼 때와 [PDF 받기] 뒤에 부른다 */
+const storeGuaranty = (made) => storeContractPdf({
+  doc: made.doc, contractNo: made.info.contractNo, partyName: made.info.partyName, pdf: made.pdf, name: made.name
+});
+
+/**
+ * 연대보증서를 계약 폴더(OneDrive)에 저장한다. 화면의 [PDF 받기]가 내려받은 뒤 부른다.
+ * @route POST /api/contract-documents/:id/guaranty-pdf/save  { guarantorName, guarantyMax }
+ */
+export const saveGuarantyPdf = async (req, res) => {
+  try {
+    const made = await makeGuaranty(req.params.id, req.body || {});
+    if (!made) return res.status(404).json({ success: false, message: '계약서를 찾을 수 없습니다.' });
+    const saved = await storeGuaranty(made);
+    res.json({ success: true, fileName: saved.fileName, savedPath: saved.localPath, message: `${saved.fileName}을(를) 계약서 폴더에 저장했습니다.` });
+  } catch (error) {
+    res.status(500).json({ success: false, message: `계약서 폴더에 저장하지 못했습니다: ${error.message}` });
   }
 };
 
@@ -413,11 +486,14 @@ export const sendGuarantyMailHandler = async (req, res) => {
       mailBody: body || draft.body,
       files: [{ fileName: made.name, buffer: Buffer.from(made.pdf), contentType: 'application/pdf' }]
     });
+    // 보낸 연대보증서도 계약 폴더에 남긴다. 저장이 안 돼도 메일은 이미 나갔으므로 알리기만 한다
+    let saveWarning = '';
+    await storeGuaranty(made).catch((e) => { saveWarning = `메일은 보냈지만 계약서 폴더에 저장하지 못했습니다: ${e.message}`; });
     const sentAt = new Date();
     await ContractDocument.updateOne({ _id: made.doc._id }, { $set: { guarantyMail: { to: sent.to, cc: cc || '', sentAt, by: req.user?.name || '' } } });
     await logActivity({ req, dept: '계약·출고부', action: ACTIONS.CONTRACT_TEMPLATE, target: { model: 'ContractDocument', id: made.doc._id },
       summary: `연대보증서 메일 발송 (${made.info.contractNo} → ${sent.to})` });
-    res.json({ success: true, to: sent.to, sentAt });
+    res.json({ success: true, to: sent.to, sentAt, ...(saveWarning ? { warning: saveWarning } : {}) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

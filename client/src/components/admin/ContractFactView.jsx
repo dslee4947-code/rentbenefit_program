@@ -141,6 +141,9 @@ export default function ContractFactView({ showToast, currentUser, contractId: p
       a.download = `${PART_NAME[parts]}_${open.party.name}_${docs.map((d) => d.plateNo || d.code).join(',')}.pdf`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      // 내려받은 서류도 계약서 폴더(OneDrive)에 남긴다(대표님 2026-12-01). 저장이 안 돼도 내려받기는 그대로다
+      if (lacking.length) showToast?.(`내려받았지만 폴더에는 저장하지 못했습니다: ${lacking.join(', ')}`, 'error');
+      else await storeFactPdf(blob).catch((e) => showToast?.(`내려받았지만 폴더에 저장하지 못했습니다: ${e.message}`, 'error'));
     } catch (err) {
       showToast?.(err.message || 'PDF를 만들지 못했습니다.', 'error');
     } finally {
@@ -148,19 +151,23 @@ export default function ContractFactView({ showToast, currentUser, contractId: p
     }
   };
 
+  // 계약서 폴더에 저장한다. [저장]과 [PDF 내려받기]가 같이 쓴다
+  const storeFactPdf = async (blob) => {
+    const fd = new FormData();
+    fd.append('file', blob, 'contract-fact.pdf');
+    fd.append('kind', parts);
+    if (vehicleId) fd.append('vehicleId', vehicleId);
+    const res = await fetch(`${API_HOST}/api/delivery-docs/${open.contractId}/fact-docs`, { method: 'POST', headers, body: fd }).then((r) => r.json());
+    showToast?.(res.message || (res.success ? '저장했습니다.' : '저장하지 못했습니다.'), res.success ? 'success' : 'error');
+    if (res.success && res.data) setOpen((o) => ({ ...o, factDocs: res.data.factDocs }));
+  };
+
   const saveToFolder = async () => {
     if (lacking.length) { showToast?.(`저장할 수 없습니다: ${lacking.join(', ')}`, 'error'); return; }
     setBusy(true);
     try {
       if (canEdit) await saveInputs();
-      const blob = await buildPdf();
-      const fd = new FormData();
-      fd.append('file', blob, 'contract-fact.pdf');
-      fd.append('kind', parts);
-      if (vehicleId) fd.append('vehicleId', vehicleId);
-      const res = await fetch(`${API_HOST}/api/delivery-docs/${open.contractId}/fact-docs`, { method: 'POST', headers, body: fd }).then((r) => r.json());
-      showToast?.(res.message || (res.success ? '저장했습니다.' : '저장하지 못했습니다.'), res.success ? 'success' : 'error');
-      if (res.success && res.data) setOpen((o) => ({ ...o, factDocs: res.data.factDocs }));
+      await storeFactPdf(await buildPdf());
     } catch (err) {
       showToast?.(err.message || '저장 중 오류가 났습니다.', 'error');
     } finally {

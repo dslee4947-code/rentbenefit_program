@@ -100,6 +100,18 @@ export default function DepositNoticeView({ showToast, currentUser }) {
       a.download = `${it.label}안내문_${it.partyName}_${it.contractNo}.pdf`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      // 내려받은 안내문도 계약서 폴더(OneDrive)에 남긴다(대표님 2026-12-01). 메일 보낼 때와 같은 자리·이름이다
+      try {
+        const fd = new FormData();
+        fd.append('file', blob, 'deposit-notice.pdf');
+        fd.append('kind', 'contract');
+        fd.append('contractId', it.contractId);
+        fd.append('fileName', `${it.label}안내문_${it.partyName}_${it.contractNo}_${kstDate(new Date())}.pdf`);
+        const res = await fetch(`${API_HOST}/api/documents/save`, { method: 'POST', headers, body: fd }).then((r) => r.json());
+        showToast?.(res.message || (res.success ? '저장했습니다.' : '저장하지 못했습니다.'), res.success ? 'success' : 'error');
+      } catch {
+        showToast?.('내려받았지만 계약서 폴더에 저장하지 못했습니다(서버 통신 오류).', 'error');
+      }
     } catch (err) {
       showToast?.(err.message || 'PDF를 만들지 못했습니다.', 'error');
     } finally {

@@ -16,7 +16,9 @@ import {
   confirmDocument,
   deleteDocument,
   getDocumentPdf,
+  saveDocumentPdf,
   getGuarantyPdf,
+  saveGuarantyPdf,
   getGuarantyMailDraft,
   sendGuarantyMailHandler
 } from '../controllers/contractDocumentController.js';
@@ -38,7 +40,9 @@ templateRouter.patch('/:id/activate', checkAdminPermission, activateTemplate);
 export const documentRouter = express.Router();
 documentRouter.get('/', listDocuments);
 documentRouter.get('/:id/pdf', getDocumentPdf);
+documentRouter.post('/:id/pdf/save', checkWritePermission, saveDocumentPdf);
 documentRouter.get('/:id/guaranty-pdf', getGuarantyPdf);
+documentRouter.post('/:id/guaranty-pdf/save', checkWritePermission, saveGuarantyPdf);
 documentRouter.get('/:id/guaranty-mail', getGuarantyMailDraft);
 documentRouter.post('/:id/guaranty-mail', checkWritePermission, sendGuarantyMailHandler);
 documentRouter.get('/:id', getDocument);

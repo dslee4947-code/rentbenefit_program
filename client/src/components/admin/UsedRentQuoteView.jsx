@@ -543,7 +543,8 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
   const field = (title, el) => <div><span style={label}>{title}</span>{el}</div>;
 
   const th = { padding: '0.4rem 0.5rem', background: 'var(--bg-main)', fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'left', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border-color)' };
-  const td = { padding: '0.3rem 0.4rem', borderBottom: '1px solid var(--border-color)', fontSize: '0.82rem', minWidth: '130px' };
+  // 안 칸은 너비를 정해 둔다. 표를 화면 폭에 늘리면 안이 하나일 때 1안 칸이 항목 이름에서 멀리 떨어진다(대표님 2026-12-01)
+  const td = { padding: '0.3rem 0.4rem', borderBottom: '1px solid var(--border-color)', fontSize: '0.82rem', width: '190px', minWidth: '150px' };
   const tdNum = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
   const optInput = { ...input, padding: '0.3rem 0.45rem', fontSize: '0.82rem' };
 
@@ -787,7 +788,7 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
           )}
         </div>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+          <table style={{ borderCollapse: 'collapse', width: 'auto' }}>
             <thead>
               <tr>
                 <th style={th}></th>
@@ -834,17 +835,37 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
                   </div>
                 </div>
               ))}
-              {inputRow('목표 이익 (지정)', (o, i, r) => (feeModeOf(o) === 'manual' ? (
-                <div style={{ fontSize: '0.8rem', padding: '0.3rem 0' }}>
-                  이익 <b style={{ color: r.calc.profit < 0 ? '#dc2626' : '#111e38' }}>{won(r.calc.profit)}원</b>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>월 렌트료를 지우면 목표 이익으로 계산</div>
-                </div>
-              ) : (
+              {/* 목표 이익은 늘 입력. 월 렌트료를 넣었으면 인수가 계산에, 비웠으면 렌트료 계산에 쓴다(대표님 2026-12-01) */}
+              {inputRow('목표 이익 (지정)', (o, i, r) => (
                 <div>
                   <MoneyInput value={o.targetProfit} onChange={(e) => setOpt(i, { targetProfit: e.target.value })} style={optInput} placeholder="0 = 손익분기점" />
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>{Number(o.targetProfit) ? '이 이익이 나는 렌트료' : '0 = 손익분기점 렌트료'}</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                    {feeModeOf(o) === 'manual'
+                      ? <>지금 이익 <b style={{ color: r.calc.profit < 0 ? '#dc2626' : '#111e38' }}>{won(r.calc.profit)}원</b> · 아래 인수가 계산에 사용</>
+                      : (Number(o.targetProfit) ? '이 이익이 나는 렌트료' : '0 = 손익분기점 렌트료')}
+                  </div>
                 </div>
-              )))}
+              ))}
+              {/* 월 렌트료를 넣으면 목표 이익을 지키면서 인수가를 얼마까지 낮출 수 있는지(대표님 2026-12-01) */}
+              {inputRow('인수가 (가능 최저)', (o, i, r) => {
+                if (feeModeOf(o) !== 'manual') return <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', padding: '0.3rem 0' }}>월 렌트료를 넣으면 계산</div>;
+                if (!r.calc.months) return '-';
+                const min = r.calc.minTakeoverPrice;
+                const now = Number(o.takeoverPrice) || 0;
+                return (
+                  <div style={{ fontSize: '0.8rem' }}>
+                    <b style={{ color: '#2563eb', fontSize: '0.88rem' }}>{won(min)}원</b>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.1rem' }}>
+                      {min === 0 ? '렌트료만으로 목표 이익 달성' : `목표 이익 ${won(Number(o.targetProfit) || 0)}원 기준`}
+                      {now !== min && <> · 지금 인수가보다 {now > min ? `${won(now - min)}원 낮출 수 있음` : `${won(min - now)}원 높여야 함`}</>}
+                    </div>
+                    {now !== min && (
+                      <button type="button" onClick={() => setOpt(i, { takeoverPrice: min })}
+                        style={{ ...btn(false), padding: '0.15rem 0.5rem', fontSize: '0.74rem', marginTop: '0.2rem' }}>이 인수가 적용</button>
+                    )}
+                  </div>
+                );
+              })}
               {inputRow('견적서에 넣기', (o, i, r) => (
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.8rem', color: r.overAge ? '#dc2626' : undefined }}>
                   <input type="checkbox" checked={o.include && !r.overAge} disabled={r.overAge} onChange={(e) => setOpt(i, { include: e.target.checked })} />

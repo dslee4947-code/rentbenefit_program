@@ -101,6 +101,11 @@ export const calculateUsedQuoteOption = (opt = {}, car = {}) => {
   }
   const totalRevenue = monthlyFee * months + takeoverPrice + advancePayment; // E45
   const profit = totalRevenue - totalCost; // E46
+  // 이 월 렌트료로 목표 이익을 낼 때 인수가를 얼마까지 낮출 수 있는지(대표님 2026-12-01).
+  // 인수가는 원가에 들지 않고 수입으로만 들어가므로 원가 + 목표 이익 − 렌트료 합계 − 선수금이다. 천 원 단위로 올리고 0 밑으로는 안 내린다.
+  const minTakeoverPrice = months > 0
+    ? Math.max(0, Math.ceil((totalCost + num(opt.targetProfit) - monthlyFee * months - advancePayment) / 1000) * 1000)
+    : 0;
 
   return {
     usedPrice, months, years, discount, consignmentFee, vehiclePrice,
@@ -110,7 +115,7 @@ export const calculateUsedQuoteOption = (opt = {}, car = {}) => {
     monthlyInstallment: months > 0 ? monthlyInstallmentSum / months : 0,
     totalBuyPriceWithFinancing, pandanbi, companyCommission, dealerCommission,
     inspectionCost, tireCount, tireCost, totalCost,
-    monthlyFee, totalRevenue, profit,
+    monthlyFee, totalRevenue, profit, minTakeoverPrice,
     // 회사 몫 = 영업이익 + 수수료(엑셀 'P 기준' AD37과 같은 뜻)
     profitRate: usedPrice > 0 ? (profit + companyCommission) / usedPrice : 0
   };

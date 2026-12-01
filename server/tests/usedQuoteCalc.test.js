@@ -97,3 +97,16 @@ test('정비 포함 비교: 목표 이익이면 두 렌트료를 각각 계산�
   const manualOn = compareUsedQuoteMaintenance({ ...base, calcMode: 'manual', monthlyFee: 1000000, maintenance: true }, GLE);
   assert.deepEqual([manualOn.withFee, manualOn.withoutFee], [1000000, 1000000 - perMonth]);
 });
+
+test('월 렌트료를 넣으면 목표 이익을 지키는 가장 낮은 인수가를 낸다 (대표님 2026-12-01)', () => {
+  const base = { termMonths: 12, mileage: 20000, deposit: 12360000, takeoverPrice: 12360000, calcMode: 'manual', monthlyFee: 1143000 };
+  for (const targetProfit of [0, 1000000]) {
+    const r = calculateUsedQuoteOption({ ...base, targetProfit }, GLE);
+    // 그 인수가를 넣으면 이익이 목표 이상이고, 천 원 덜 받으면 목표 밑이다
+    const at = calculateUsedQuoteOption({ ...base, targetProfit, takeoverPrice: r.minTakeoverPrice }, GLE);
+    assert.ok(at.profit >= targetProfit, `${at.profit} < ${targetProfit}`);
+    assert.ok(at.profit - 1000 < targetProfit);
+  }
+  // 렌트료만으로 목표를 넘기면 0원
+  assert.equal(calculateUsedQuoteOption({ ...base, monthlyFee: 5000000, targetProfit: 0 }, GLE).minTakeoverPrice, 0);
+});

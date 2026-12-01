@@ -1823,15 +1823,19 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
                           <CalendarPlus size={13} /> 연장
                         </button>
                       )}
-                      {c.vehicle && (c.status === '진행중' || c.status === '보관됨') && (
-                        <button
-                          onClick={() => setCloseTarget(c._id)}
-                          title="차가 돌아오면 반납, 고객이 차를 사면 인수"
-                          style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', background: '#fff', border: '1px solid #b45309', color: '#b45309', padding: '0.3rem 0.6rem', borderRadius: '6px', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                        >
-                          반납·인수
-                        </button>
-                      )}
+                      {c.vehicle && (c.status === '진행중' || c.status === '보관됨') && (() => {
+                        // 고객이 인수·반납을 골랐으면(만기 고객 선택) 버튼을 그 처리로 바꿔 보이고, 그 탭으로 연다(대표님 2026-12-01)
+                        const picked = ['인수', '반납'].includes(c.maturityChoice?.option) ? c.maturityChoice.option : '';
+                        return (
+                          <button
+                            onClick={() => setCloseTarget({ id: c._id, mode: picked })}
+                            title={picked ? `고객 선택: ${c.maturityChoice.label || picked} — 눌러서 ${picked} 처리` : '차가 돌아오면 반납, 고객이 차를 사면 인수'}
+                            style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', background: picked ? '#b45309' : '#fff', border: '1px solid #b45309', color: picked ? '#fff' : '#b45309', padding: '0.3rem 0.6rem', borderRadius: '6px', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                          >
+                            {picked ? `${picked} 처리` : '반납·인수'}
+                          </button>
+                        );
+                      })()}
                       {/* 차량이 만들어진 계약만 출고 준비로 보낼 수 있다 (임시저장 계약은 아직 차량이 없다) */}
                       {c.vehicle && c.status !== '종료' && (
                         <button
@@ -1850,7 +1854,8 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
           </table>
           {closeTarget && (
             <ContractCloseDialog
-              contractId={closeTarget}
+              contractId={closeTarget.id}
+              initialMode={closeTarget.mode}
               onClose={() => setCloseTarget(null)}
               onDone={() => fetchContractsList()}
               showToast={showToast}

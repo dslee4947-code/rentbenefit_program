@@ -127,6 +127,17 @@ const ContractSchema = new Schema({
   signedAt: Date, // 마지막 서명 완료본을 올린 때
   // 서명 완료본 없이 연장을 먼저 반영한 경우(서명이 늦어 첫 청구가 먼저 나가야 할 때). 관리자만, 사유 필수
   signedOverride: { by: String, at: Date, reason: String },
+  // 만기 안내 뒤 고객이 고른 안(대표님 2026-12-01 "고객 결정에 대한 고른 안 기록하기").
+  // 계약 만기 처리 비교표에서 기록하고, 대시보드 만기 목록과 처리 버튼(연장 반영·인수 처리·반납 처리)이 이 값을 본다.
+  // 고른 것만 남기고 계약은 바꾸지 않는다. 실제 처리는 연장 반영·반납·인수 처리에서 한다.
+  maturityChoice: {
+    option: { type: String, enum: ['연장', '인수', '반납'] },
+    label: String, // 비교표의 안 이름(예: '1안 계약 연장 · 24개월')
+    amount: Number, // 그 안의 만기 시 청구 비용(연장은 월 렌트료)
+    note: String,
+    decidedAt: Date, // 고객이 고른 날
+    by: String // 기록한 직원
+  },
   // 반납할 때 정산한 내용. 보증금 반환·손상 수리비·초과 주행은 원장에도 줄로 들어간다.
   returnInfo: {
     returnDate: Date,

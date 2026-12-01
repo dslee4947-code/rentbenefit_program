@@ -4,6 +4,7 @@ import { printFitted, makeFittedPdf } from '../../utils/printFit.js';
 import usePhoneFit, { phoneFitStyles } from '../../utils/usePhoneFit.js';
 import MoneyInput from './MoneyInput.jsx';
 import ContractExtendDialog from './ContractExtendDialog.jsx';
+import ContractCloseDialog from './ContractCloseDialog.jsx';
 import MaturityCompareSheet from './MaturityCompareSheet.jsx';
 import { compareMaturity, maturityTable, SUCCESSION_FEE } from '../../../../shared/maturityCompare.js';
 import { calculateUsedQuoteOption, compareUsedQuoteMaintenance, vehicleAgeLimit, monthsLabel, USED_QUOTE_DEFAULTS } from '../../../../shared/usedQuoteCalc.js';
@@ -126,6 +127,10 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
   const [maturity, setMaturity] = useState(defaultMaturity);
   const maturityOuterRef = useRef(null);
   const maturityRef = useRef(null);
+  // 만기 안내 뒤 고객이 고른 안(계약에 저장, 대표님 2026-12-01). closeMode는 반납·인수 처리 창을 열 탭
+  const [choice, setChoice] = useState({ contractId: '', value: null, busy: false });
+  const [choiceDate, setChoiceDate] = useState(todayYmd());
+  const [closeMode, setCloseMode] = useState('');
   const maturityFit = phoneFitStyles(usePhoneFit(maturityOuterRef, maturityRef, SHEET_WIDTH_PX, []), SHEET_WIDTH_PX);
   const canWrite = currentUser?.role !== 'viewer';
 
@@ -172,6 +177,40 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
   const maturityView = maturityTable({ m: maturityData, ext: maturityExt, startDate: car.startDate, thirdParty: maturity.thirdParty, repairKnown: Number(maturity.repair) > 0, tax: maturityTax, insurance: maturityInsurance, carPrice: car.newCarPrice });
 
   /** 지금 계약의 회차표를 읽어 남은 렌트료를 잡는다 */
+  const loadChoice = async (contractId) => {
+    if (!contractId) { setChoice({ contractId: '', value: null, busy: false }); return; }
+    try {
+      const res = await fetch(`${API_HOST}/api/contracts/${contractId}/maturity-choice`, { cache: 'no-store' });
+      const data = await res.json();
+      setChoice({ contractId, value: data.success ? data.choice : null, status: data.status, busy: false });
+    } catch {
+      setChoice({ contractId, value: null, busy: false });
+    }
+  };
+  /** 비교표의 한 열(안)을 고객이 고른 안으로 기록한다. col이 없으면 기록을 지운다 */
+  const saveChoice = async (col, i) => {
+    if (!car.contractId) return;
+    const totalRow = maturityView.rows.find((r) => r.section === 'total');
+    const option = col ? { ext: '연장', takeover: '인수', return: '반납' }[col.kind] : null;
+    const label = col ? (col.kind === 'ext' && col.o ? `${col.title} · ${col.o.months}개월` : col.title) : '';
+    const amount = col && totalRow ? Number(String(totalRow.cells[i] || '').replace(/[^\d]/g, '')) || 0 : 0;
+    setChoice((p) => ({ ...p, busy: true }));
+    try {
+      const res = await fetch(`${API_HOST}/api/contracts/${car.contractId}/maturity-choice`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ option, label, amount, decidedAt: choiceDate })
+      });
+      const data = await res.json();
+      if (!data.success) { showToast?.(data.message || '기록하지 못했습니다.', 'error'); setChoice((p) => ({ ...p, busy: false })); return; }
+      showToast?.(data.message, 'success');
+      setChoice((p) => ({ ...p, contractId: car.contractId, value: data.choice, busy: false }));
+    } catch {
+      showToast?.('서버 통신 오류가 발생했습니다.', 'error');
+      setChoice((p) => ({ ...p, busy: false }));
+    }
+  };
+
   const loadSchedule = async (contractId) => {
     if (!contractId) { setSchedule({ contractId: '', rounds: [], carCount: 0, error: '' }); return; }
     try {
@@ -237,7 +276,7 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
     // 연장은 계약자가 같아 보증금을 그대로 승계한다(대표님 결정 2026-10-05). 중고렌트는 새로 정한다.
     setOptions((prev) => prev.map((o) => ({ ...o, deposit: isExt ? v.deposit || 0 : '' })));
     setMaturity(defaultMaturity());
-    if (isExt) loadSchedule(contract?._id || '');
+    if (isExt) { loadSchedule(contract?._id || ''); loadChoice(contract?._id || ''); }
     setResults([]);
     setQuoteId('');
     showToast?.(`${v.plateNo || ''} ${v.carModel || ''}을(를) 불러왔습니다.`, 'success');
@@ -342,7 +381,7 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
     setOptions(u.options?.length ? u.options : [newOption(12)]);
     setRemark(u.remark || '');
     setMaturity({ ...defaultMaturity(), ...(u.maturity || {}) });
-    if (isExt) loadSchedule(u.car?.contractId || '');
+    if (isExt) { loadSchedule(u.car?.contractId || ''); loadChoice(u.car?.contractId || ''); }
     setCreatedBy(q.createdBy || createdBy);
     setQuoteId(q._id);
     setListOpen(false);
@@ -629,9 +668,53 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
                     ))}
                   </tr>
                 ))}
+                {/* 고객 선택: 안마다 [이 안으로 결정] (대표님 2026-12-01 "고객 결정에 대한 고른 안 기록하기") */}
+                {!choice.value && (
+                  <tr>
+                    <th style={{ padding: '0.55rem 0.4rem', textAlign: 'left', fontWeight: 800, color: '#111e38' }}>고객 선택</th>
+                    {maturityView.cols.map((c, i) => (
+                      <td key={i} style={{ padding: '0.55rem 0.4rem', textAlign: 'right' }}>
+                        <button type="button" disabled={choice.busy || (c.kind === 'ext' && !c.o)} onClick={() => saveChoice(c, i)}
+                          title={c.kind === 'ext' && !c.o ? '연장 안을 먼저 넣어 주세요' : `고객이 ${c.title}을(를) 골랐다고 기록합니다`}
+                          style={{ border: '1px solid #ad885c', background: '#fff', color: '#111e38', borderRadius: '6px', padding: '0.3rem 0.6rem', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', opacity: c.kind === 'ext' && !c.o ? 0.4 : 1 }}>
+                          이 안으로 결정
+                        </button>
+                      </td>
+                    ))}
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
+          {!choice.value ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              고객이 안내를 받고 고른 안의 <b style={{ color: '#111e38' }}>[이 안으로 결정]</b>을 누르면 계약에 기록됩니다. 고른 날
+              <input type="date" max="9999-12-31" value={choiceDate} onChange={(e) => setChoiceDate(e.target.value)} style={{ ...input, width: '150px', padding: '0.2rem 0.4rem' }} />
+            </div>
+          ) : (() => {
+            const v = choice.value;
+            const next = {
+              연장: { text: '연장 계약서 만들기로', hint: '고른 안의 [계약서 작성] → 모두싸인 서명 → [연장 반영]에 서명 완료본을 올립니다.', go: () => document.getElementById('extension-doc-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) },
+              인수: { text: '인수 처리 하기', hint: '인수 대금 입금을 확인한 뒤 인수일과 실제 받은 인수가를 넣고 [인수 처리]를 누릅니다.', go: () => setCloseMode('인수') },
+              반납: { text: '반납 처리 하기', hint: '차를 받은 날 반납일·주행거리·돌려줄 보증금·수리비를 넣고 [반납 처리]를 누릅니다.', go: () => setCloseMode('반납') }
+            }[v.option];
+            const closed = choice.status && !['진행중', '보관됨'].includes(choice.status);
+            return (
+              <div style={{ marginTop: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', padding: '0.6rem 0.8rem', borderRadius: '8px', background: '#f7f0e4', border: '1px solid #ad885c' }}>
+                <span style={{ background: '#111e38', color: '#fff', fontWeight: 800, fontSize: '0.8rem', padding: '0.15rem 0.6rem', borderRadius: '999px' }}>고객 선택</span>
+                <b style={{ color: '#111e38', fontSize: '0.95rem' }}>{v.label}</b>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{kstYmd(v.decidedAt)}{v.by ? ` · ${v.by} 기록` : ''}</span>
+                <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  {next && !closed && (
+                    <button type="button" onClick={next.go} title={next.hint} style={{ ...btn(true), background: '#111e38', borderColor: '#111e38' }}>{next.text} →</button>
+                  )}
+                  <button type="button" disabled={choice.busy} onClick={() => saveChoice(null)} style={btn(false)}>선택 바꾸기</button>
+                </span>
+                {next && !closed && <div style={{ flexBasis: '100%', fontSize: '0.78rem', color: '#5d5a52' }}>다음: {next.hint}</div>}
+                {closed && <div style={{ flexBasis: '100%', fontSize: '0.78rem', color: '#15803d', fontWeight: 700 }}>이 계약은 이미 {choice.status} 처리되었습니다.</div>}
+              </div>
+            );
+          })()}
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-end', marginTop: '0.7rem' }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.84rem' }}>
               <input type="checkbox" checked={maturity.thirdParty} onChange={(e) => setMaturity((p) => ({ ...p, thirdParty: e.target.checked }))} /> 제3자 인수 (승계 수수료)
@@ -784,7 +867,7 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
 
       {/* 6. 연장 계약서 — 조건을 다 정한 뒤 누르도록 맨 아래에 안마다 한 줄로 둔다(대표님 2026-11-03 "중간에 있어 찾기 어렵다") */}
       {isExt && (
-        <div style={{ ...card, border: '2px solid #2563eb' }} className="no-print">
+        <div id="extension-doc-card" style={{ ...card, border: '2px solid #2563eb' }} className="no-print">
           <div style={cardTitle}><FileSignature size={17} style={{ color: '#2563eb' }} /> 연장 계약서 만들기</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
             {rows.map((r, i) => {
@@ -852,6 +935,12 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
         </div>
       </div>
       </div>
+
+      {closeMode && (
+        <ContractCloseDialog contractId={car.contractId} initialMode={closeMode} showToast={showToast}
+          onClose={() => setCloseMode('')}
+          onDone={() => loadChoice(car.contractId)} />
+      )}
 
       {extendWith && (
         <ContractExtendDialog contractId={car.contractId} initial={extendWith} showToast={showToast}

@@ -13,7 +13,7 @@ import {
   getContractTemplate
 } from '../controllers/contractController.js';
 import { checkWritePermission } from '../middleware/roleMiddleware.js';
-import { getExtensionPreview, getExtensionDocumentPdf, createExtensionContractDocument, extendContract, returnContract, takeoverContract, rerentVehicle } from '../controllers/contractLifecycleController.js';
+import { getExtensionPreview, getExtensionDocumentPdf, createExtensionContractDocument, extendContract, returnContract, takeoverContract, rerentVehicle, getMaturityChoice, setMaturityChoice } from '../controllers/contractLifecycleController.js';
 import { uploadSignedDocument, getSignedDocuments, downloadSignedDocument } from '../controllers/contractSignedController.js';
 
 const router = express.Router();
@@ -47,6 +47,9 @@ router.post('/:id/extend', checkWritePermission, upload.single('file'), extendCo
 router.get('/:id/signed', getSignedDocuments);
 router.post('/:id/signed', checkWritePermission, upload.single('file'), uploadSignedDocument);
 router.get('/:id/signed/:version/file', downloadSignedDocument);
+// 만기 안내 뒤 고객이 고른 안(연장·인수·반납) 기록
+router.get('/:id/maturity-choice', getMaturityChoice);
+router.put('/:id/maturity-choice', checkWritePermission, setMaturityChoice);
 router.post('/:id/return', checkWritePermission, returnContract);
 router.post('/:id/takeover', checkWritePermission, takeoverContract);
 router.post('/:id/archive', checkWritePermission, archiveContract);

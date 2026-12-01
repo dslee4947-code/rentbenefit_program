@@ -23,10 +23,11 @@ const won = (n) => `${Number(n || 0).toLocaleString()}원`;
  * @param {() => void} props.onClose
  * @param {() => void} [props.onDone]
  * @param {Function} props.showToast
+ * @param {'반납'|'인수'} [props.initialMode] 처음 열 탭. 고객이 고른 안(만기 고객 선택)으로 연다
  */
-function ContractCloseDialog({ contractId, onClose, onDone, showToast }) {
+function ContractCloseDialog({ contractId, onClose, onDone, showToast, initialMode }) {
   const [info, setInfo] = useState(null);
-  const [mode, setMode] = useState('반납');
+  const [mode, setMode] = useState(initialMode === '인수' ? '인수' : '반납');
   const [form, setForm] = useState({
     returnDate: ymd(), mileage: '', depositRefund: '', damageCharge: '', excessMileageCharge: '', nextUse: '재고', note: '',
     takeoverDate: ymd(), takeoverAmount: ''

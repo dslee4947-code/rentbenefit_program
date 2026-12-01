@@ -492,6 +492,13 @@ function ExecutiveSummary({ gapData, setActiveTab, showToast }) {
                         style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontWeight: 700, color: 'var(--primary)', textDecoration: 'underline', textUnderlineOffset: '3px', textAlign: 'left', fontSize: 'inherit' }}>
                         {it.partyName}
                       </button>
+                      {/* 고객이 고른 안(계약 만기 처리 비교표에서 기록) */}
+                      {it.choice && (
+                        <span title={it.choice.label} style={{ marginLeft: '0.4rem', fontSize: '0.72rem', fontWeight: 800, padding: '0.05rem 0.45rem', borderRadius: '999px', whiteSpace: 'nowrap',
+                          background: it.choice.option === '연장' ? '#dcfce7' : '#fef3c7', color: it.choice.option === '연장' ? '#15803d' : '#b45309' }}>
+                          선택: {it.choice.option}
+                        </span>
+                      )}
                     </td>
                     <td style={{ padding: '0.45rem', color: 'var(--text-muted)' }}>{it.carModel} {it.plateNo}</td>
                     <td style={{ padding: '0.45rem', whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>{ymd(it.endDate)}</td>
@@ -504,14 +511,19 @@ function ExecutiveSummary({ gapData, setActiveTab, showToast }) {
                       >
                         연장
                       </button>
-                      {/* 만료: 반납 또는 인수로 계약을 끝낸다 */}
-                      <button
-                        type="button"
-                        onClick={() => setCloseTarget(it._id)}
-                        style={{ marginLeft: '0.3rem', border: '1px solid #b45309', color: '#b45309', background: '#fff', borderRadius: '6px', padding: '0.2rem 0.55rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
-                      >
-                        만료
-                      </button>
+                      {/* 만료: 반납 또는 인수로 계약을 끝낸다. 고객이 인수·반납을 골랐으면 그 처리로 바로 연다 */}
+                      {(() => {
+                        const picked = ['인수', '반납'].includes(it.choice?.option) ? it.choice.option : '';
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => setCloseTarget({ id: it._id, mode: picked })}
+                            style={{ marginLeft: '0.3rem', border: '1px solid #b45309', color: picked ? '#fff' : '#b45309', background: picked ? '#b45309' : '#fff', borderRadius: '6px', padding: '0.2rem 0.55rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                          >
+                            {picked ? `${picked} 처리` : '만료'}
+                          </button>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))}
@@ -528,7 +540,8 @@ function ExecutiveSummary({ gapData, setActiveTab, showToast }) {
 
       {closeTarget && (
         <ContractCloseDialog
-          contractId={closeTarget}
+          contractId={closeTarget.id}
+          initialMode={closeTarget.mode}
           onClose={() => setCloseTarget(null)}
           onDone={() => queryClient.invalidateQueries({ queryKey: ['dashboard-executive'] })}
           showToast={showToast}

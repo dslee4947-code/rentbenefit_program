@@ -607,6 +607,68 @@ const parseDate = (v) => {
   return d && !Number.isNaN(d.getTime()) ? d : null;
 };
 
+const MATURITY_OPTIONS = ['연장', '인수', '반납'];
+
+/**
+ * 만기 안내 뒤 고객이 고른 안을 읽는다.
+ * @route GET /api/contracts/:id/maturity-choice
+ */
+export const getMaturityChoice = async (req, res) => {
+  try {
+    const contract = await Contract.findById(req.params.id).select('contractNo status maturityChoice').lean();
+    if (!contract) return res.status(404).json({ success: false, message: '계약을 찾을 수 없습니다.' });
+    res.json({ success: true, contractNo: contract.contractNo, status: contract.status, choice: contract.maturityChoice?.option ? contract.maturityChoice : null });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * 고객이 고른 안을 기록한다(대표님 2026-12-01). 계약은 바꾸지 않고 고른 것만 남긴다.
+ * body: { option: '연장'|'인수'|'반납'|null, label, amount, note, decidedAt }. option이 비면 기록을 지운다.
+ * @route PUT /api/contracts/:id/maturity-choice
+ */
+export const setMaturityChoice = async (req, res) => {
+  try {
+    const contract = await Contract.findById(req.params.id);
+    if (!contract) return res.status(404).json({ success: false, message: '계약을 찾을 수 없습니다.' });
+    const option = req.body?.option || null;
+    if (option && !MATURITY_OPTIONS.includes(option)) {
+      return res.status(400).json({ success: false, message: '연장·인수·반납 중 하나를 골라 주세요.' });
+    }
+    if (option && !EXTENDABLE.includes(contract.status)) {
+      return res.status(400).json({ success: false, message: `${contract.status} 상태의 계약은 만기 선택을 기록할 수 없습니다.` });
+    }
+    const by = req.user?.name || req.user?.email || '';
+    contract.maturityChoice = option
+      ? {
+        option,
+        label: String(req.body.label || option).slice(0, 100),
+        amount: Number(req.body.amount) || 0,
+        note: String(req.body.note || '').slice(0, 300),
+        decidedAt: parseDate(req.body.decidedAt) || new Date(),
+        by
+      }
+      : undefined;
+    await contract.save();
+
+    const partyName = await partyNameOf(contract);
+    logActivity({
+      req, dept: '계약·출고부', action: ACTIONS.CONTRACT_MATURITY_CHOICE,
+      target: { model: 'Contract', id: contract._id },
+      summary: option ? `${partyName} ${contract.contractNo} 만기 고객 선택: ${contract.maturityChoice.label}` : `${partyName} ${contract.contractNo} 만기 고객 선택 취소`,
+      meta: { option }
+    });
+    res.json({
+      success: true,
+      choice: option ? contract.maturityChoice.toObject() : null,
+      message: option ? `${contract.contractNo} 고객 선택을 '${contract.maturityChoice.label}'(으)로 기록했습니다.` : `${contract.contractNo} 고객 선택을 지웠습니다.`
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 /**
  * 반납. 계약을 '종료(반납)'로 닫고 차를 재고로 돌린다.
  *

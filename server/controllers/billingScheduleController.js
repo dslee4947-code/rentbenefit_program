@@ -98,6 +98,13 @@ export { recalcRound };
 export const LATE_GRACE_DAYS = 15;
 
 /**
+ * 미납으로 찍을 수 있는 날. 「렌트료 미납 조치 절차」(2026-11-12)는 결제일 다음 날 미납으로 바꾸고 1~3일 안에 연락한다.
+ * 예전에는 위 15일이 지나야 찍을 수 있어, 잔액 부족을 확인하고 찍어도 조용히 건너뛰었다(더데이랩스 11월, 2026-12-01).
+ * 이자는 미납이 다음 청구서까지 이어질 때만 붙고, 그 전에 들어오면 입금완료로 바꾸면 된다.
+ */
+export const MARK_UNPAID_AFTER_DAYS = 0;
+
+/**
  * 이 회차까지 쌓인 '받지 않은 연체 이자' 합계와 건수. 바로 청구하지 못하는 이자를 청구서마다 누적으로 남긴다(대표님 지시 2026-10-20).
  * @param {Array<object>} rounds 회차들
  * @param {number} no 이 회차 번호
@@ -1798,9 +1805,9 @@ export const bulkUpdateRoundStatus = async (req, res) => {
         continue;
       }
 
-      // 결제일 뒤 15일 안은 아직 연체가 아니다(입금이 며칠 늦게 찍힌다). 미납으로 찍으면 다음 달에 이자가 붙는다.
-      if (status === '미납' && daysUntil(round.dueDate) >= -LATE_GRACE_DAYS && !t.force) {
-        skipped.push(`${t.no}회차 결제일 뒤 ${LATE_GRACE_DAYS}일 안`);
+      // 결제일이 지나야 미납으로 찍는다(결제일 다음 날부터)
+      if (status === '미납' && daysUntil(round.dueDate) >= -MARK_UNPAID_AFTER_DAYS && !t.force) {
+        skipped.push(`${t.no}회차 결제일(${round.dueDate ? new Date(round.dueDate).toISOString().slice(0, 10) : ''})이 아직 안 지남`);
         continue;
       }
 
@@ -1827,12 +1834,14 @@ export const bulkUpdateRoundStatus = async (req, res) => {
       });
     }
 
+    // 건너뛴 건은 이유까지 보여 준다. 예전에는 '0건을 바꿨습니다 (2건은 건너뜀)'이 성공 알림으로 떠 처리된 줄 알았다
     res.json({
-      success: true,
+      success: changed > 0 || !skipped.length,
       changed,
       skipped,
+      failed: skipped.length,
       message: `${changed}건을 ${status}(으)로 바꿨습니다.`
-        + (skipped.length ? ` (${skipped.length}건은 건너뜀)` : '')
+        + (skipped.length ? ` ${skipped.length}건은 바꾸지 못했습니다: ${skipped.join(', ')}` : '')
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -3151,9 +3160,9 @@ export const toggleRoundUnpaid = async (req, res) => {
     if (action === 'mark') {
       if (target.status === '미납') return res.status(400).json({ success: false, message: `${no}회차는 이미 미납입니다.` });
       if (target.status === '입금완료') return res.status(400).json({ success: false, message: `${no}회차는 입금완료로 되어 있습니다. 입금이 잘못 적혔으면 먼저 입금 기록을 고쳐 주세요.` });
-      // 출금일 뒤 15일 안은 아직 연체가 아니다(입금이 며칠 늦게 찍힌다)
-      if (daysUntil(target.dueDate) >= -LATE_GRACE_DAYS) {
-        return res.status(400).json({ success: false, message: `${no}회차는 출금일 뒤 ${LATE_GRACE_DAYS}일이 아직 안 지났습니다. 그 뒤에 미납으로 처리할 수 있습니다.` });
+      // 출금일이 지나야 미납으로 찍는다(출금일 다음 날부터)
+      if (daysUntil(target.dueDate) >= -MARK_UNPAID_AFTER_DAYS) {
+        return res.status(400).json({ success: false, message: `${no}회차는 출금일이 아직 안 지났습니다. 출금일 다음 날부터 미납으로 처리할 수 있습니다.` });
       }
     } else if (target.status !== '미납') {
       return res.status(400).json({ success: false, message: `${no}회차는 미납이 아닙니다.` });

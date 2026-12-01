@@ -19,7 +19,7 @@ import IssuedInvoicesView from './IssuedInvoicesView.jsx';
 import UpcomingDocUpload from './UpcomingDocUpload.jsx';
 import MailTemplateEditor from './MailTemplateEditor.jsx';
 import UnpaidBox from './UnpaidBox.jsx';
-import { daysSinceDue, LATE_GRACE_DAYS } from './unpaidRules.js';
+import { daysSinceDue, LATE_GRACE_DAYS, MARK_UNPAID_AFTER_DAYS } from './unpaidRules.js';
 import { useTableSort } from './useTableSort.js';
 import { useSaveShortcut } from './useSaveShortcut.js';
 import { SortableTh, SortControls } from './TableSort.jsx';
@@ -244,7 +244,7 @@ function MonthlyBillingView({ showToast, currentUser, initialMonth }) {
         body: JSON.stringify({ targets, status })
       });
       const data = await res.json();
-      showToast?.(data.message || (data.success ? '바꿨습니다.' : '바꾸지 못했습니다.'), data.success ? 'success' : 'error');
+      showToast?.(data.message || (data.success ? '바꿨습니다.' : '바꾸지 못했습니다.'), data.success ? (data.failed ? 'warning' : 'success') : 'error');
       if (data.success) { closeRound(); fetchDue(); }
     } catch {
       showToast?.('서버 통신 오류가 발생했습니다.', 'error');
@@ -1252,7 +1252,7 @@ function MonthlyBillingView({ showToast, currentUser, initialMonth }) {
                               {it.round.status === '입금완료' ? '완납' : (it.round.paidAmount > 0 ? `${won(it.round.paidAmount)} 들어옴` : '0 = 완납')}
                             </span>
                             {/* 전달이 안 들어왔으면 [미납 처리] → 다음 청구서에 원금·이자(미리보기 후 확인). 출금일 뒤 15일이 지나야 보인다 */}
-                            {currentUser?.role !== 'viewer' && (it.round.status === '미납' || (it.round.status !== '입금완료' && daysSinceDue(it.round) > LATE_GRACE_DAYS)) && (
+                            {currentUser?.role !== 'viewer' && (it.round.status === '미납' || (it.round.status !== '입금완료' && daysSinceDue(it.round) > MARK_UNPAID_AFTER_DAYS)) && (
                               <button
                                 type="button"
                                 onClick={() => setUnpaidFor(it)}

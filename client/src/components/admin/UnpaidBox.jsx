@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import MoneyInput from './MoneyInput.jsx';
-import { LATE_GRACE_DAYS, daysSinceDue } from './unpaidRules.js';
+import { MARK_UNPAID_AFTER_DAYS, daysSinceDue } from './unpaidRules.js';
 
 const API_HOST = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : `http://${window.location.hostname}:5000`);
 const won = (n) => `${Number(n || 0).toLocaleString()}원`;
@@ -21,7 +21,7 @@ export default function UnpaidBox({ scheduleId, round, rounds, onDone, showToast
   const isUnpaid = round.status === '미납';
   const action = isUnpaid ? 'unmark' : 'mark';
   const since = daysSinceDue(round);
-  const inGrace = since <= LATE_GRACE_DAYS;
+  const inGrace = since <= MARK_UNPAID_AFTER_DAYS;
 
   // 이 회차 미납이 붙어 있는 청구서(다음 청구서가 이미 나갔으면 그다음 미발행 청구서). 이미 청구 중이면 알려 준다
   const chargedIn = isUnpaid
@@ -65,7 +65,7 @@ export default function UnpaidBox({ scheduleId, round, rounds, onDone, showToast
         </div>
         {!preview && (
           inGrace && !isUnpaid
-            ? <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>출금일 뒤 {LATE_GRACE_DAYS}일이 지나면 미납으로 처리할 수 있습니다</span>
+            ? <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>출금일 다음 날부터 미납으로 처리할 수 있습니다</span>
             : (
               <button type="button" disabled={busy} onClick={() => call(true)} style={bigBtn(isUnpaid ? '#475569' : '#dc2626', !isUnpaid)}>
                 {busy ? '계산 중…' : (isUnpaid ? '미납 취소' : '미납으로 처리')}

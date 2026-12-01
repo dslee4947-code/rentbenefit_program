@@ -22,13 +22,18 @@ test('GLE450 12개월·보증금=인수가 1,236만·월 1,143,000 → 엑셀 1�
   near(r.profit, -642);
 });
 
-test('목표 이익 0으로 24개월 → 월 703,000 (엑셀 기본 계산식 열)', () => {
+test('목표 이익 0으로 24개월 → 월 704,000 (엑셀은 버려 703,000, 손익분기점이 되게 천 원 올림)', () => {
   const r = calculateUsedQuoteOption(
     { termMonths: 24, mileage: 20000, deposit: 12360000, takeoverPrice: 12360000, calcMode: 'auto', targetProfit: 0 },
     GLE
   );
   near(r.totalCost, 29247653);
-  assert.equal(r.monthlyFee, 703000);
+  assert.equal(r.monthlyFee, 704000);
+  // 목표 이익 0이면 손해가 나지 않는다(대표님 2026-12-01)
+  assert.ok(r.profit >= 0 && r.profit < 24 * 1000);
+  // 목표 이익을 주면 그 이익 이상
+  const t = calculateUsedQuoteOption({ termMonths: 24, mileage: 20000, deposit: 12360000, takeoverPrice: 12360000, calcMode: 'auto', targetProfit: 1000000 }, GLE);
+  assert.ok(t.profit >= 1000000 && t.profit < 1000000 + 24 * 1000);
 });
 
 test('보증금·인수가 없이 60개월 → 엑셀 3안 원가', () => {
@@ -40,7 +45,7 @@ test('수수료 3%(양식 기본값)를 넣으면 원가에 중고차 가격의 
   const base = calculateUsedQuoteOption({ termMonths: 12, deposit: 12360000, takeoverPrice: 12360000, calcMode: 'auto' }, GLE);
   const withFee = calculateUsedQuoteOption({ termMonths: 12, deposit: 12360000, takeoverPrice: 12360000, calcMode: 'auto' }, { ...GLE, commissionRate: 0.03 });
   near(withFee.totalCost - base.totalCost, 663176);
-  assert.equal(withFee.monthlyFee, 1198000);
+  assert.equal(withFee.monthlyFee, 1199000);
 });
 
 test('차령: 2000cc 미만은 등록 후 7년 전날까지, 레이 2021-11-03 등록이면 2026-11-10부터 23개월', () => {

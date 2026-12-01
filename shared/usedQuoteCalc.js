@@ -90,10 +90,12 @@ export const calculateUsedQuoteOption = (opt = {}, car = {}) => {
   const totalCost = (insuranceFee + ownCarInsuranceFee) * years + carTaxAnnual * years + totalBuyPriceWithFinancing
     + registrationFee + publicBond + acquisitionTax + companyCommission + pandanbi + dealerCommission + inspectionCost + tireCost;
 
-  // E43~E46: 월 렌트료를 넣으면 이익을, 목표 이익을 넣으면 월 렌트료를 구한다(천 원 미만 버림)
+  // E43~E46: 월 렌트료를 넣으면 이익을, 목표 이익을 넣으면 월 렌트료를 구한다.
+  // 목표 이익 쪽은 천 원 단위로 올린다. 엑셀은 버려서 목표 0이 -642원처럼 손해가 났다.
+  // 목표 이익 0 = 손익분기점이 되게 한다(대표님 2026-12-01 "목표 이익만 지정하면 손익분기점 0인 금액").
   let monthlyFee;
   if (opt.calcMode === 'auto') {
-    monthlyFee = months > 0 ? Math.floor((totalCost + num(opt.targetProfit) - takeoverPrice - advancePayment) / months / 1000) * 1000 : 0;
+    monthlyFee = months > 0 ? Math.ceil((totalCost + num(opt.targetProfit) - takeoverPrice - advancePayment) / months / 1000) * 1000 : 0;
   } else {
     monthlyFee = num(opt.monthlyFee);
   }

@@ -93,7 +93,12 @@ const carForCalc = (car, s) => ({
   inspectionMonthly: Number(s.inspectionMonthly) || 0,
   tireUnitCost: Number(s.tireUnitCost) || 0
 });
-const optForCalc = (o) => ({ ...o, discountRate: (Number(o.discountRate) || 0) / 100 });
+/**
+ * 월 렌트료와 목표 이익을 두 칸으로 받는다(대표님 2026-12-01).
+ * 월 렌트료를 넣으면 그 값으로 이익을 구하고, 비워 두면 목표 이익(비우면 0 = 손익분기점)으로 월 렌트료를 자동 계산한다.
+ */
+const feeModeOf = (o) => (String(o.monthlyFee ?? '').trim() !== '' && Number(o.monthlyFee) > 0 ? 'manual' : 'auto');
+const optForCalc = (o) => ({ ...o, calcMode: feeModeOf(o), discountRate: (Number(o.discountRate) || 0) / 100 });
 
 /**
  * 중고렌트 견적서.
@@ -378,7 +383,8 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
     const u = q.usedRent || {};
     setCar({ ...emptyCar(), ...(u.car || {}) });
     setSettings({ ...defaultSettings(), ...(u.settings || {}) });
-    setOptions(u.options?.length ? u.options : [newOption(12)]);
+    // 예전 저장본은 계산 방식(목표 이익 → 렌트료)을 따로 골랐다. 그때 렌트료 칸에 남은 값이 지정값으로 읽히지 않게 비운다
+    setOptions(u.options?.length ? u.options.map((o) => (o.calcMode === 'auto' ? { ...o, monthlyFee: '' } : o)) : [newOption(12)]);
     setRemark(u.remark || '');
     setMaturity({ ...defaultMaturity(), ...(u.maturity || {}) });
     if (isExt) { loadSchedule(u.car?.contractId || ''); loadChoice(u.car?.contractId || ''); }
@@ -638,6 +644,52 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
       {isExt && car.contractId && (
         <div style={{ ...card, border: '1px solid #ad885c', borderTop: '3px solid #111e38' }} className="no-print">
           <div style={cardTitle}>■ 계약 만기 처리 비교 <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>{maturityView.cols.map((c) => c.title.replace(' 계약', '')).join(' · ')}</span></div>
+          {!choice.value ? (
+            // 고객 선택은 카드 맨 위에 크게(대표님 2026-12-01 "중간에 있어 잘 안 보인다, 1안 연장·2안 인수·3안 반납으로")
+            <div style={{ marginBottom: '0.8rem', padding: '0.75rem 0.9rem', borderRadius: '10px', background: '#f7f0e4', border: '1.5px solid #ad885c', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <span style={{ background: '#111e38', color: '#fff', fontWeight: 800, fontSize: '0.85rem', padding: '0.2rem 0.7rem', borderRadius: '999px' }}>고객 선택</span>
+              <span style={{ fontSize: '0.82rem', color: '#5d5a52' }}>고객이 고른 안을 누르면 계약에 기록됩니다</span>
+              <span style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginLeft: 'auto', alignItems: 'center' }}>
+                {maturityView.cols.map((c, i) => {
+                  const off = c.kind === 'ext' && !c.o;
+                  return (
+                    <button key={i} type="button" disabled={choice.busy || off} onClick={() => saveChoice(c, i)}
+                      title={off ? '연장 안을 먼저 넣어 주세요' : `고객이 ${c.title}을(를) 골랐다고 기록합니다`}
+                      style={{ border: '2px solid #111e38', background: '#fff', color: '#111e38', borderRadius: '8px', padding: '0.45rem 1rem', fontSize: '0.95rem', fontWeight: 900, cursor: off ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap', opacity: off ? 0.4 : 1 }}>
+                      {c.title.replace(' 계약', '')}
+                    </button>
+                  );
+                })}
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  고른 날
+                  <input type="date" max="9999-12-31" value={choiceDate} onChange={(e) => setChoiceDate(e.target.value)} style={{ ...input, width: '140px', padding: '0.2rem 0.4rem' }} />
+                </label>
+              </span>
+            </div>
+          ) : (() => {
+            const v = choice.value;
+            const next = {
+              연장: { text: '연장 계약서 만들기로', hint: '고른 안의 [계약서 작성] → 모두싸인 서명 → [연장 반영]에 서명 완료본을 올립니다.', go: () => document.getElementById('extension-doc-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) },
+              인수: { text: '인수 처리 하기', hint: '인수 대금 입금을 확인한 뒤 인수일과 실제 받은 인수가를 넣고 [인수 처리]를 누릅니다.', go: () => setCloseMode('인수') },
+              반납: { text: '반납 처리 하기', hint: '차를 받은 날 반납일·주행거리·돌려줄 보증금·수리비를 넣고 [반납 처리]를 누릅니다.', go: () => setCloseMode('반납') }
+            }[v.option];
+            const closed = choice.status && !['진행중', '보관됨'].includes(choice.status);
+            return (
+              <div style={{ marginBottom: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', padding: '0.75rem 0.9rem', borderRadius: '10px', background: '#f7f0e4', border: '1.5px solid #ad885c' }}>
+                <span style={{ background: '#111e38', color: '#fff', fontWeight: 800, fontSize: '0.8rem', padding: '0.15rem 0.6rem', borderRadius: '999px' }}>고객 선택</span>
+                <b style={{ color: '#111e38', fontSize: '1.05rem' }}>{v.label}</b>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{kstYmd(v.decidedAt)}{v.by ? ` · ${v.by} 기록` : ''}</span>
+                <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  {next && !closed && (
+                    <button type="button" onClick={next.go} title={next.hint} style={{ ...btn(true), background: '#111e38', borderColor: '#111e38' }}>{next.text} →</button>
+                  )}
+                  <button type="button" disabled={choice.busy} onClick={() => saveChoice(null)} style={btn(false)}>선택 바꾸기</button>
+                </span>
+                {next && !closed && <div style={{ flexBasis: '100%', fontSize: '0.78rem', color: '#5d5a52' }}>다음: {next.hint}</div>}
+                {closed && <div style={{ flexBasis: '100%', fontSize: '0.78rem', color: '#15803d', fontWeight: 700 }}>이 계약은 이미 {choice.status} 처리되었습니다.</div>}
+              </div>
+            );
+          })()}
           {maturityData.missingCount > 0 && (
             <div style={{ fontSize: '0.8rem', color: '#b91c1c', background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: '6px', padding: '0.4rem 0.6rem', marginBottom: '0.5rem' }}>
               <AlertTriangle size={13} style={{ verticalAlign: '-2px' }} /> 회차표가 계약 만기({car.contractEnd})보다 먼저 끝나 있습니다. 상환스케줄 기준으로 빠진 {maturityData.missingCount}개 회차
@@ -668,53 +720,9 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
                     ))}
                   </tr>
                 ))}
-                {/* 고객 선택: 안마다 [이 안으로 결정] (대표님 2026-12-01 "고객 결정에 대한 고른 안 기록하기") */}
-                {!choice.value && (
-                  <tr>
-                    <th style={{ padding: '0.55rem 0.4rem', textAlign: 'left', fontWeight: 800, color: '#111e38' }}>고객 선택</th>
-                    {maturityView.cols.map((c, i) => (
-                      <td key={i} style={{ padding: '0.55rem 0.4rem', textAlign: 'right' }}>
-                        <button type="button" disabled={choice.busy || (c.kind === 'ext' && !c.o)} onClick={() => saveChoice(c, i)}
-                          title={c.kind === 'ext' && !c.o ? '연장 안을 먼저 넣어 주세요' : `고객이 ${c.title}을(를) 골랐다고 기록합니다`}
-                          style={{ border: '1px solid #ad885c', background: '#fff', color: '#111e38', borderRadius: '6px', padding: '0.3rem 0.6rem', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', opacity: c.kind === 'ext' && !c.o ? 0.4 : 1 }}>
-                          이 안으로 결정
-                        </button>
-                      </td>
-                    ))}
-                  </tr>
-                )}
               </tbody>
             </table>
           </div>
-          {!choice.value ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              고객이 안내를 받고 고른 안의 <b style={{ color: '#111e38' }}>[이 안으로 결정]</b>을 누르면 계약에 기록됩니다. 고른 날
-              <input type="date" max="9999-12-31" value={choiceDate} onChange={(e) => setChoiceDate(e.target.value)} style={{ ...input, width: '150px', padding: '0.2rem 0.4rem' }} />
-            </div>
-          ) : (() => {
-            const v = choice.value;
-            const next = {
-              연장: { text: '연장 계약서 만들기로', hint: '고른 안의 [계약서 작성] → 모두싸인 서명 → [연장 반영]에 서명 완료본을 올립니다.', go: () => document.getElementById('extension-doc-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) },
-              인수: { text: '인수 처리 하기', hint: '인수 대금 입금을 확인한 뒤 인수일과 실제 받은 인수가를 넣고 [인수 처리]를 누릅니다.', go: () => setCloseMode('인수') },
-              반납: { text: '반납 처리 하기', hint: '차를 받은 날 반납일·주행거리·돌려줄 보증금·수리비를 넣고 [반납 처리]를 누릅니다.', go: () => setCloseMode('반납') }
-            }[v.option];
-            const closed = choice.status && !['진행중', '보관됨'].includes(choice.status);
-            return (
-              <div style={{ marginTop: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', padding: '0.6rem 0.8rem', borderRadius: '8px', background: '#f7f0e4', border: '1px solid #ad885c' }}>
-                <span style={{ background: '#111e38', color: '#fff', fontWeight: 800, fontSize: '0.8rem', padding: '0.15rem 0.6rem', borderRadius: '999px' }}>고객 선택</span>
-                <b style={{ color: '#111e38', fontSize: '0.95rem' }}>{v.label}</b>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{kstYmd(v.decidedAt)}{v.by ? ` · ${v.by} 기록` : ''}</span>
-                <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                  {next && !closed && (
-                    <button type="button" onClick={next.go} title={next.hint} style={{ ...btn(true), background: '#111e38', borderColor: '#111e38' }}>{next.text} →</button>
-                  )}
-                  <button type="button" disabled={choice.busy} onClick={() => saveChoice(null)} style={btn(false)}>선택 바꾸기</button>
-                </span>
-                {next && !closed && <div style={{ flexBasis: '100%', fontSize: '0.78rem', color: '#5d5a52' }}>다음: {next.hint}</div>}
-                {closed && <div style={{ flexBasis: '100%', fontSize: '0.78rem', color: '#15803d', fontWeight: 700 }}>이 계약은 이미 {choice.status} 처리되었습니다.</div>}
-              </div>
-            );
-          })()}
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-end', marginTop: '0.7rem' }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.84rem' }}>
               <input type="checkbox" checked={maturity.thirdParty} onChange={(e) => setMaturity((p) => ({ ...p, thirdParty: e.target.checked }))} /> 제3자 인수 (승계 수수료)
@@ -797,15 +805,27 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
                 <input type="text" inputMode="numeric" value={o.tireCountOverride ?? ''} disabled={!o.maintenance} placeholder="자동"
                   onChange={(e) => { const digits = e.target.value.replace(/[^0-9]/g, ''); setOpt(i, { tireCountOverride: digits === '' ? null : Number(digits) }); }} style={optInput} />
               ))}
-              {inputRow('계산 방식', (o, i) => (
-                <select value={o.calcMode} onChange={(e) => setOpt(i, { calcMode: e.target.value })} style={optInput}>
-                  <option value="auto">목표 이익 → 렌트료</option>
-                  <option value="manual">렌트료 직접 입력</option>
-                </select>
+              {/* 월 렌트료 · 목표 이익 두 칸(대표님 2026-12-01). 월 렌트료를 비우면 목표 이익으로 자동 계산(목표 0 = 손익분기점) */}
+              {inputRow('월 렌트료 (지정)', (o, i, r) => (
+                <div>
+                  <MoneyInput value={o.monthlyFee} onChange={(e) => setOpt(i, { monthlyFee: e.target.value })} style={optInput}
+                    placeholder={r.calc.monthlyFee ? `자동 ${won(r.calc.monthlyFee)}` : '월 렌트료'} />
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                    {feeModeOf(o) === 'manual' ? '지정한 렌트료로 이익 계산' : '비움 → 목표 이익으로 자동'}
+                  </div>
+                </div>
               ))}
-              {inputRow('월 렌트료 / 목표 이익', (o, i) => (o.calcMode === 'manual'
-                ? <MoneyInput value={o.monthlyFee} onChange={(e) => setOpt(i, { monthlyFee: e.target.value })} style={optInput} placeholder="월 렌트료" />
-                : <MoneyInput value={o.targetProfit} onChange={(e) => setOpt(i, { targetProfit: e.target.value })} style={optInput} placeholder="목표 영업이익" />))}
+              {inputRow('목표 이익 (지정)', (o, i, r) => (feeModeOf(o) === 'manual' ? (
+                <div style={{ fontSize: '0.8rem', padding: '0.3rem 0' }}>
+                  이익 <b style={{ color: r.calc.profit < 0 ? '#dc2626' : '#111e38' }}>{won(r.calc.profit)}원</b>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>월 렌트료를 지우면 목표 이익으로 계산</div>
+                </div>
+              ) : (
+                <div>
+                  <MoneyInput value={o.targetProfit} onChange={(e) => setOpt(i, { targetProfit: e.target.value })} style={optInput} placeholder="0 = 손익분기점" />
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>{Number(o.targetProfit) ? '이 이익이 나는 렌트료' : '0 = 손익분기점 렌트료'}</div>
+                </div>
+              )))}
               {inputRow('견적서에 넣기', (o, i, r) => (
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.8rem', color: r.overAge ? '#dc2626' : undefined }}>
                   <input type="checkbox" checked={o.include && !r.overAge} disabled={r.overAge} onChange={(e) => setOpt(i, { include: e.target.checked })} />
@@ -825,7 +845,7 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
               {calcRow('총구입가 (원가)', (c) => won(c.totalCost), { strong: true })}
               {calcRow('월 렌트료', (c) => `${won(c.monthlyFee)}원`, { strong: true })}
               <tr>
-                <th style={th}>정비 포함 비교<div style={{ fontSize: '0.7rem', fontWeight: 500 }}>{rows.some((r) => r.opt.calcMode !== 'auto') ? '같은 영업이익 기준' : '같은 목표 이익 기준'}</div></th>
+                <th style={th}>정비 포함 비교<div style={{ fontSize: '0.7rem', fontWeight: 500 }}>{rows.some((r) => feeModeOf(r.opt) !== 'auto') ? '같은 영업이익 기준' : '같은 목표 이익 기준'}</div></th>
                 {rows.map((r, i) => {
                   const m = r.maint;
                   if (!r.calc.months) return <td key={i} style={tdNum}>-</td>;

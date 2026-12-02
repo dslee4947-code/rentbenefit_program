@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filingSheetOf, applyFilingToCarTypes } from '../../shared/fleetFiling.js';
+import { filingSheetOf, applyFilingToCarTypes, baseInfoForFiling } from '../../shared/fleetFiling.js';
 
 // 2026-10-21 구청에 낸 GV80(H) 증차 공문과 같은 값이 나와야 한다
 const info = {
@@ -148,4 +148,21 @@ test('렌트차량 DB 차를 대비표 차종에 맞춘다', async () => {
   ]);
   assert.deepEqual(rows.map((r) => [r.running.length, r.diff]), [[1, 0], [1, 0]]);
   assert.equal(rows[0].pending.length, 1);
+});
+
+test('처리 기다리는 제출 공문의 대수부터 이어 센다', () => {
+  const info = { carTypes: [{ name: 'G80', width: 1.9, length: 5, count: 145 }], garage: {} };
+  const filings = [
+    { _id: 'a', status: '제출', applied: false, source: '', items: [{ name: 'G80', delta: 2 }] },
+    { _id: 'b', status: '처리완료', applied: true, source: '', items: [{ name: 'G80', delta: 5 }] },
+    { _id: 'c', status: '작성중', source: '', items: [{ name: 'G80', delta: 9 }] }
+  ];
+  const next = { _id: 'd', items: [{ name: 'G80', delta: 1 }] };
+  const s = filingSheetOf(baseInfoForFiling(info, filings, next), next);
+  assert.equal(s.beforeTotal, 147);
+  assert.equal(s.afterTotal, 148);
+  // 자기 자신은 빼고, 이미 대수를 찍어 둔 공문은 그대로
+  assert.equal(filingSheetOf(baseInfoForFiling(info, filings, filings[0]), filings[0]).beforeTotal, 145);
+  const fixed = { ...next, snapshot: info.carTypes };
+  assert.equal(filingSheetOf(baseInfoForFiling(info, filings, fixed), fixed).beforeTotal, 145);
 });

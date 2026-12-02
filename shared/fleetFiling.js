@@ -156,6 +156,26 @@ export const applyFilingToCarTypes = (carTypes, items, sign = 1) => {
 };
 
 /**
+ * 공문의 '변경 전' 기준 신고 현황. 구청 처리(처리완료)를 기다리는 '제출' 공문의 대수도 이미 센 것으로 본다.
+ * 제출하고 처리 전에 또 제출하면 다음 공문이 앞 공문의 '변경 후' 대수에서 이어진다(대표님 2026-12-03).
+ * 이미 제출해 대수를 찍어 둔 공문(snapshot)은 그 값을 그대로 쓰므로 여기서 바꾸지 않는다.
+ */
+export const pendingFilingsFor = (filings, filing = {}) => (filings || []).filter((f) => !f.source && f.status === '제출' && !f.applied
+  && (f.kind || '증차·감차') !== GARAGE_REDUCTION && String(f._id) !== String(filing._id || ''));
+
+export const baseInfoForFiling = (info, filings, filing = {}) => {
+  if (filing.snapshot && filing.snapshot.length) return info;
+  const pending = pendingFilingsFor(filings, filing);
+  if (!pending.length) return info;
+  try {
+    const carTypes = pending.reduce((list, f) => applyFilingToCarTypes(list, f.items, 1), info.carTypes || []);
+    return { ...info, carTypes };
+  } catch {
+    return info;
+  }
+};
+
+/**
  * 렌트차량 DB의 차종 이름 → 신구사업대비표 차종(대표님 2026-10-30 "G80 8대이면 G80을 계약한 계약사를 나열").
  *
  * 차량 DB는 'Ray Van 스탠다드 A/T', 'Grander 르블랑', 'G80 2.5T AWD'처럼 세부 사양까지 적혀 있고 영어·한글이 섞여 있다.

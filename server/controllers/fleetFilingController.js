@@ -4,7 +4,7 @@ import Vehicle from '../models/Vehicle.js';
 import { logActivity, ACTIONS } from '../utils/activityLog.js';
 import { parseFleetWorkbook } from '../utils/fleetFilingImport.js';
 import { parseFleetNoticePdf } from '../utils/fleetNoticeParse.js';
-import { DEFAULT_FLEET_INFO, FILING_STATUSES, GARAGE_REDUCTION, filingSheetOf, applyFilingToCarTypes, carTypeKey } from '../../shared/fleetFiling.js';
+import { DEFAULT_FLEET_INFO, FILING_STATUSES, GARAGE_REDUCTION, filingSheetOf, applyFilingToCarTypes, carTypeKey, baseInfoForFiling } from '../../shared/fleetFiling.js';
 
 /**
  * 증차·감차 공문 (영업 > 증차·감차 공문).
@@ -120,10 +120,24 @@ const applyNoticeGarage = async (filing, info, parsed) => {
   return { before, after: info.garage };
 };
 
-const withTotals = (filing, info) => {
-  const sheet = filingSheetOf(info, filing);
+// 처리 기다리는 '제출' 공문의 대수를 더한 신고 현황(공문의 '변경 전' 기준)
+const pendingFilings = () => FleetFiling.find({ source: '', status: '제출', applied: { $ne: true } }).select('_id status kind items source applied').lean();
+const baseInfoOf = async (info, filing) => baseInfoForFiling(info, await pendingFilings(), filing);
+
+const withTotals = async (filing, info) => {
+  const sheet = filingSheetOf(await baseInfoOf(info, filing), filing);
   filing.beforeTotal = sheet.beforeTotal;
   filing.afterTotal = sheet.afterTotal;
+};
+
+// 작성중 공문은 앞 공문이 제출·처리되면 '변경 전' 대수가 달라지므로 목록의 대수를 다시 셈한다
+const refreshDraftTotals = async (info) => {
+  const drafts = await FleetFiling.find({ source: '', status: '작성중' });
+  for (const d of drafts) {
+    const before = [d.beforeTotal, d.afterTotal].join();
+    await withTotals(d, info);
+    if ([d.beforeTotal, d.afterTotal].join() !== before) await d.save();
+  }
 };
 
 // 렌트차량 DB에서 상태별 대수. 계약중(아직 출고 전)은 출고되면 증차 공문이 필요한 차다.
@@ -203,7 +217,7 @@ export const createFleetFiling = async (req, res) => {
       createdBy: userName(req),
       updatedBy: userName(req)
     });
-    withTotals(filing, info);
+    await withTotals(filing, info);
     await filing.save();
     logActivity({ req, dept: '영업부', action: ACTIONS.FLEET_FILING, target: { model: 'FleetFiling', id: filing._id }, summary: `증차·감차 공문 작성: ${filing.beforeTotal}대 → ${filing.afterTotal}대` });
     res.status(201).json({ success: true, filing });
@@ -229,7 +243,7 @@ export const updateFleetFiling = async (req, res) => {
     if (req.body.longTermList !== undefined) filing.longTermList = cleanLongTerm(req.body.longTermList);
     if (req.body.contracts !== undefined) filing.contracts = cleanContracts(req.body.contracts);
     filing.updatedBy = userName(req);
-    if (!filing.source) withTotals(filing, await loadInfo());
+    if (!filing.source) await withTotals(filing, await loadInfo());
     await filing.save();
     res.json({ success: true, filing });
   } catch (err) {
@@ -266,6 +280,8 @@ export const setFleetFilingStatus = async (req, res) => {
 
     const info = await loadInfo();
     if (status === '작성중') { filing.snapshot = undefined; filing.garageSnapshot = undefined; }
+    // 제출(또는 바로 처리완료)하는 순간의 '변경 전' 대수: 처리 기다리는 제출 공문의 대수까지 센 값
+    if (status !== '작성중' && !filing.applied && (!filing.snapshot || !filing.snapshot.length)) filing.snapshot = (await baseInfoOf(info, filing)).carTypes;
 
     if (status === '처리완료' && !filing.applied) {
       if (filing.kind === GARAGE_REDUCTION) {
@@ -292,8 +308,9 @@ export const setFleetFilingStatus = async (req, res) => {
     if (status !== '작성중' && !filing.garageSnapshot) filing.garageSnapshot = info.garage;
     filing.status = status;
     filing.updatedBy = userName(req);
-    withTotals(filing, info);
+    await withTotals(filing, info);
     await filing.save();
+    await refreshDraftTotals(info);
     logActivity({ req, dept: '영업부', action: ACTIONS.FLEET_FILING, target: { model: 'FleetFiling', id: filing._id }, summary: `증차·감차 공문 ${status}: ${filing.beforeTotal}대 → ${filing.afterTotal}대` });
     res.json({ success: true, filing, info: await loadInfo() });
   } catch (err) {
@@ -352,7 +369,7 @@ export const importFleetWorkbook = async (req, res) => {
             createdBy: userName(req),
             updatedBy: userName(req)
           });
-          withTotals(filing, parsed.info);
+          await withTotals(filing, parsed.info);
           await filing.save();
           result.draft = filing._id;
         }
@@ -501,7 +518,7 @@ export const uploadFleetNotice = async (req, res) => {
       });
     } else if (!filing.applied && !filing.source) {
       await markProcessed(filing, info, parsed.processedAt, req);
-      withTotals(filing, info);
+      await withTotals(filing, info);
       applied = true;
     }
     if (!filing.processedAt) filing.processedAt = parsed.processedAt;
@@ -521,6 +538,7 @@ export const uploadFleetNotice = async (req, res) => {
     }
     filing.updatedBy = userName(req);
     await filing.save();
+    if (applied) await refreshDraftTotals(info);
 
     // 구청이 적은 변경 후 대수와 프로그램 신고 대수가 다르면 알린다
     const now = (await loadInfo()).carTypes.reduce((s, t) => s + t.count, 0);

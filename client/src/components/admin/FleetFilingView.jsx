@@ -4,7 +4,7 @@ import CarAgeFilingPanel from './CarAgeFilingPanel.jsx';
 import ScrapFilingPanel from './ScrapFilingPanel.jsx';
 import { GarageResultDialog, LongTermListCard } from './GarageReduction.jsx';
 import { makeA4PagesPdf } from '../../utils/printFit.js';
-import { FILING_KINDS, GARAGE_REDUCTION, garageAreasOf, filingSheetOf, defaultReasonOf, defaultRegistrationLabelOf, carTypeKey, compareFleet } from '../../../../shared/fleetFiling.js';
+import { FILING_KINDS, GARAGE_REDUCTION, garageAreasOf, filingSheetOf, baseInfoForFiling, defaultReasonOf, defaultRegistrationLabelOf, carTypeKey, compareFleet } from '../../../../shared/fleetFiling.js';
 
 const API_HOST = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : `http://${window.location.hostname}:5000`);
 const API = `${API_HOST}/api/fleet-filings`;
@@ -76,12 +76,14 @@ function StatusChip({ status }) {
 
 /* ── 공문 편집 ─────────────────────────────────────────────── */
 
-function FilingEditor({ info, filing, canEdit, onSave, onStatus, onDelete, onOpenNotice, showToast }) {
+function FilingEditor({ info: registered, filings = [], filing, canEdit, onSave, onStatus, onDelete, onOpenNotice, showToast }) {
   const [draft, setDraft] = useState(filing);
   const [busy, setBusy] = useState(false);
   const docsRef = useRef(null);
   const locked = filing.applied || filing.status === '처리완료';
   const editable = canEdit && !locked;
+  // 처리 기다리는 '제출' 공문의 대수까지 센 신고 현황에서 이어 센다(대표님 2026-12-03)
+  const info = useMemo(() => baseInfoForFiling(registered, filings, filing), [registered, filings, filing]);
   const sheet = useMemo(() => filingSheetOf(info, draft), [info, draft]);
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const setItem = (i, patch) => setDraft((d) => ({ ...d, items: d.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) }));
@@ -712,10 +714,10 @@ function FleetFilingView({ showToast, currentUser }) {
           </div>
 
           {(selected === 'new' || selected === 'reduction') && (
-            <FilingEditor key={selected} info={info} filing={selected === 'new' ? emptyFiling() : emptyReduction(reductionRows)} canEdit={canEdit} onSave={saveFiling} onStatus={setStatus} onDelete={remove} showToast={showToast} />
+            <FilingEditor key={selected} info={info} filings={filings} filing={selected === 'new' ? emptyFiling() : emptyReduction(reductionRows)} canEdit={canEdit} onSave={saveFiling} onStatus={setStatus} onDelete={remove} showToast={showToast} />
           )}
           {current && (
-            <FilingEditor key={`${current._id}-${current.updatedAt}`} info={info} filing={{ ...current, filedAt: ymd(current.filedAt) }} canEdit={canEdit} onSave={saveFiling} onStatus={setStatus} onDelete={remove} onOpenNotice={openNotice} showToast={showToast} />
+            <FilingEditor key={`${current._id}-${current.updatedAt}`} info={info} filings={filings} filing={{ ...current, filedAt: ymd(current.filedAt) }} canEdit={canEdit} onSave={saveFiling} onStatus={setStatus} onDelete={remove} onOpenNotice={openNotice} showToast={showToast} />
           )}
         </>
       )}

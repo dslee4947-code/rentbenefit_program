@@ -49,13 +49,27 @@ export const takeoverAmounts = (form) => {
   return { rows, total: rows.reduce((s, [, v]) => s + v, 0) };
 };
 
+/**
+ * 진행 순서 1번(입금). 납부 금액 표에 실제로 들어간 항목과 합계를 그대로 적는다.
+ * 마지막 렌트료를 이미 낸 고객에게 '마지막 렌트료 입금'이라고 쓰면 또 내야 하는지 문의가 오므로(대표님 2026-12-02)
+ * 표에 없는 항목은 적지 않는다.
+ */
+const payStep = (form) => {
+  const pay = korDate(form.payDue);
+  const { rows, total } = takeoverAmounts(form);
+  // '마지막 렌트료 (36회차)' → '마지막 렌트료 36회차'. 괄호 안에 괄호가 들어가지 않게 한다
+  const items = rows.filter(([, v]) => v > 0).map(([k]) => k.replace(/\s*\((.+)\)$/, ' $1'));
+  const offset = rows.some(([, v]) => v < 0) ? ' − 보증금 상계' : '';
+  if (total <= 0) return '아래 납부 금액 확인 (추가로 입금하실 금액은 없습니다)';
+  return `${pay ? `${pay}까지 ` : ''}아래 납부 금액 합계 ${won(total)} 입금${items.length ? ` (${items.join(' + ')}${offset})` : ''}`;
+};
+
 /** 진행 순서. 날짜를 비워 두면 그 부분은 빼고 적는다 */
 export const takeoverSteps = (form) => {
-  const pay = korDate(form.payDue);
   const docs = korDate(form.docsDue);
   const reg = korDate(form.registerDate);
   return [
-    `${pay ? `${pay}까지 ` : ''}마지막 렌트료 및 인수가 입금`,
+    payStep(form),
     '첨부한 자동차양도증명서를 3부 출력하여 V 표시된 세 곳(양수인 정보·주행거리·서명란) 작성',
     `작성한 양도증명서 3부를 아래 요청 서류와 함께 ${docs ? `${docs}까지 ` : ''}당사로 회신`,
     `서류 접수 후 대행업체에서 직접 연락드려${reg ? `, ${reg}에` : ''} 차량번호 변경 및 이전 등록 진행`

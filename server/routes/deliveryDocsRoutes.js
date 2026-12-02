@@ -9,7 +9,8 @@ import {
   getFactDocFile,
   saveEndDoc,
   sendEndDoc,
-  getEndDocFile, getSettlementInfo, saveFactEdits
+  getEndDocFile, getSettlementInfo, saveFactEdits,
+  getTakeoverForm, sendTakeoverGuide
 } from '../controllers/deliveryDocsController.js';
 import { getDepositNotices, sendDepositNotice } from '../controllers/depositNoticeController.js';
 import { getReleaseReport, saveReleaseReport } from '../controllers/releaseReportController.js';
@@ -22,6 +23,9 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 
 // 고정 경로를 :contractId 보다 먼저 둔다
 router.get('/search', searchDeliveryDocs);
 router.get('/deposit-notices', getDepositNotices);
+// 차량 인수 안내 (자금팀 > 인수 시 안내사항): 양도증명서 양식 · 안내문과 양도증명서 메일
+router.get('/takeover-form', getTakeoverForm);
+router.post('/takeover-guide/send', checkWritePermission, upload.single('file'), sendTakeoverGuide);
 
 router.get('/:contractId', getDeliveryDocs);
 // 렌트출고 보고 글

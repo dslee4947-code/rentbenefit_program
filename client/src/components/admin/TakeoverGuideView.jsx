@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
-import { Search, Printer, Copy, FileText, X, CheckSquare } from 'lucide-react';
+import { Search, Printer, Copy, FileText, X, CheckSquare, Mail } from 'lucide-react';
 import { korDate, PAGE_W, LINE, NAVY, NOTE_BG, RED, labelCell, moneyCell, tableStyle, won } from '../../utils/endDocStyle.js';
 import {
-  DEFAULT_TAKEOVER_DOCS, SEND_TO, TAKEOVER_CHECKLIST, takeoverAmounts, takeoverDocLines, takeoverGuideText, takeoverNotes, takeoverSteps
+  DEFAULT_TAKEOVER_DOCS, SEND_TO, TAKEOVER_CHECKLIST, TRANSFER_FORM_NOTE, takeoverAmounts, takeoverDocLines, takeoverGuideText, takeoverNotes, takeoverSteps, transferFormItems
 } from '../../utils/takeoverGuide.js';
 import { printFitted, makeFittedPdf } from '../../utils/printFit.js';
 import { A4Page, Band, DocHead, PairTable } from './EndDocParts.jsx';
@@ -67,7 +67,13 @@ export function TakeoverGuideSheet({ form, innerRef }) {
           <div style={{ marginTop: '3px' }}>입금 계좌 : <b>{ACCOUNT.bankName} {ACCOUNT.accountNo}</b> (예금주 {ACCOUNT.holder})</div>
         </div>
 
-        <Band top={16}>4.  요청 서류</Band>
+        <Band top={16}>4.  자동차양도증명서 작성 방법 (첨부 파일의 V 표시 세 곳)</Band>
+        <div style={box}>
+          {transferFormItems(form).map((t, i) => <div key={t}>{i + 1}. {t}</div>)}
+          <div style={{ fontSize: '12px', color: '#333', marginTop: '3px' }}>※ {TRANSFER_FORM_NOTE}</div>
+        </div>
+
+        <Band top={16}>5.  요청 서류</Band>
         <div style={box}>
           {takeoverDocLines(form).map((t) => <div key={t}>• {t}</div>)}
         </div>
@@ -87,7 +93,7 @@ export function TakeoverGuideSheet({ form, innerRef }) {
 
 /**
  * 만기 인수 고객에게 보내는 안내문과 직원 체크리스트(대표님 2026-12-02, 청담건설 101호2198 인수 안내를 본뜸).
- * 계약을 찾으면 고객·차량·종료일·인수가·보증금·월 렌트료를 채운다. 메일은 보내지 않는다(문구 복사·인쇄·PDF만).
+ * 계약을 찾으면 고객·차량·종료일·인수가·보증금·월 렌트료를 채운다. 메일은 [메일 보내기] 창에서 [보내기]를 눌렀을 때만 나가며, 안내문 PDF와 자동차양도증명서(V 표시본)를 붙인다.
  */
 export default function TakeoverGuideView({ showToast }) {
   const [query, setQuery] = useState('');
@@ -153,6 +159,50 @@ export default function TakeoverGuideView({ showToast }) {
       showToast?.('안내문 파일을 남기지 못했습니다. 인쇄는 그대로 진행됩니다.', 'warning');
     }
   };
+  // 메일 보내기: 안내문 PDF와 자동차양도증명서(V 표시본)를 함께 붙인다. 버튼을 눌러 창에서 [보내기]를 눌렀을 때만 나간다
+  const [mail, setMail] = useState(null);
+  const [sending, setSending] = useState(false);
+  const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
+  const openMail = () => {
+    if (!form.party.trim() || !form.plateNo.trim()) { showToast?.('임차인명과 차량번호를 먼저 채워 주세요.', 'error'); return; }
+    setMail({
+      to: contract?.ending?.mailTo || contract?.to || '',
+      cc: '',
+      subject: `[㈜렌트베네핏] ${form.carModel ? `${form.carModel} ` : ''}${form.plateNo} 차량 인수 절차 안내`,
+      body: takeoverGuideText(form, ACCOUNT)
+    });
+  };
+  const sendMail = async () => {
+    if (!isEmail(mail.to)) { showToast?.('받는 사람 이메일을 확인해 주세요.', 'error'); return; }
+    if (mail.cc.trim() && !isEmail(mail.cc)) { showToast?.('참조 이메일을 확인해 주세요. 한 주소만 적을 수 있습니다.', 'error'); return; }
+    setSending(true);
+    try {
+      const blob = await makeFittedPdf(sheetRef.current, { orientation: 'portrait', marginMm: 0, onePage: true });
+      const fd = new FormData();
+      fd.append('file', new File([blob], `${fileName()}_${todayYmd()}.pdf`, { type: 'application/pdf' }));
+      fd.append('to', mail.to.trim());
+      fd.append('cc', mail.cc.trim());
+      fd.append('subject', mail.subject);
+      fd.append('body', mail.body);
+      fd.append('partyName', form.party.trim());
+      fd.append('plateNo', form.plateNo.trim());
+      if (contract?.contractId) fd.append('contractId', contract.contractId);
+      const data = await fetch(`${API_HOST}/api/delivery-docs/takeover-guide/send`, { method: 'POST', body: fd }).then((r) => r.json()).catch(() => null);
+      if (!data?.success) { showToast?.(data?.message || '메일을 보내지 못했습니다.', 'error'); return; }
+      showToast?.(data.message, 'success');
+      setMail(null);
+    } catch (e) {
+      showToast?.(`메일을 보내지 못했습니다: ${e.message}`, 'error');
+    } finally {
+      setSending(false);
+    }
+  };
+  const openTransferForm = async () => {
+    const res = await fetch(`${API_HOST}/api/delivery-docs/takeover-form`).catch(() => null);
+    if (!res?.ok) { showToast?.('양도증명서 양식을 열지 못했습니다.', 'error'); return; }
+    window.open(URL.createObjectURL(await res.blob()), '_blank');
+  };
+
   const copyText = async () => {
     try {
       await navigator.clipboard.writeText(takeoverGuideText(form, ACCOUNT));
@@ -194,7 +244,7 @@ export default function TakeoverGuideView({ showToast }) {
       <div className="no-print" style={card}>
         <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.6, marginBottom: '0.6rem' }}>
           만기에 차를 인수하는 고객에게 보내는 <b>차량 인수 절차 안내</b>와 직원용 <b>인수 체크리스트</b>입니다.
-          계약을 찾으면 고객·차량·종료일·인수가·보증금·월 렌트료가 채워집니다. 안내문은 <b>[인쇄·PDF]</b>나 <b>[메일·문자용 문구 복사]</b>로 보내고, 메일은 나가지 않습니다.
+          계약을 찾으면 고객·차량·종료일·인수가·보증금·월 렌트료가 채워집니다. <b>[메일 보내기]</b>를 누르면 안내문 PDF와 <b>자동차양도증명서(작성할 곳 V 표시)</b>가 함께 붙은 메일 창이 열리고, 창에서 [보내기]를 눌러야 나갑니다. [인쇄·PDF]나 [문구 복사]로 보내도 됩니다.
         </div>
         <form onSubmit={search} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="계약자(법인·고객) 이름 · 계약번호 · 차량번호" style={{ ...input, width: '320px', maxWidth: '100%' }} />
@@ -272,6 +322,8 @@ export default function TakeoverGuideView({ showToast }) {
             <div style={{ color: '#4b5563', marginTop: '0.2rem' }}>한 줄이 한 항목입니다. 기본 목록은 법인 기준입니다.{form.personal ? ' 개인 고객이면 서류를 맞게 고쳐 주세요.' : ''}</div>
           </div>
 
+          <button type="button" onClick={openMail} style={btn('#059669')}><Mail size={14} /> 메일 보내기 (안내문 + 양도증명서)</button>
+          <button type="button" onClick={openTransferForm} style={btn('#fff', 'var(--text-main)')}><FileText size={14} /> 자동차양도증명서(V 표시) 보기</button>
           <button type="button" onClick={print} style={btn('var(--primary)')}><Printer size={14} /> 안내문 인쇄·PDF</button>
           <button type="button" onClick={copyText} style={btn('#fff', 'var(--text-main)')}><Copy size={14} /> 메일·문자용 문구 복사</button>
         </div>
@@ -280,6 +332,36 @@ export default function TakeoverGuideView({ showToast }) {
           <TakeoverGuideSheet form={form} innerRef={sheetRef} />
         </div>
       </div>
+
+      {mail && (
+        <div className="no-print" role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
+          <div style={{ ...card, width: '640px', maxWidth: '100%', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.88rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <b style={{ fontSize: '1rem' }}>차량 인수 안내 메일</b>
+              <button type="button" onClick={() => !sending && setMail(null)} aria-label="닫기" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><X size={18} /></button>
+            </div>
+            {[['to', '받는 사람'], ['cc', '참조 (선택, 한 주소)'], ['subject', '제목']].map(([k, title]) => (
+              <label key={k}>
+                <div style={label}>{title}</div>
+                <input value={mail[k]} onChange={(e) => setMail((m) => ({ ...m, [k]: e.target.value }))} style={input} />
+              </label>
+            ))}
+            <label>
+              <div style={label}>본문 <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(아래에 회사 서명이 붙습니다)</span></div>
+              <textarea value={mail.body} onChange={(e) => setMail((m) => ({ ...m, body: e.target.value }))} rows={16} style={{ ...input, resize: 'vertical', lineHeight: 1.5, fontFamily: 'inherit' }} />
+            </label>
+            <div style={{ background: '#f3f4f6', borderRadius: '6px', padding: '0.5rem 0.7rem', lineHeight: 1.6 }}>
+              <b>첨부 2개</b><br />
+              • {fileName()}_{todayYmd()}.pdf (지금 화면의 안내문)<br />
+              • 자동차양도증명서(작성할 곳 V 표시).pdf — 양수인 정보 · 주행거리 · 서명란
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setMail(null)} disabled={sending} style={btn('#fff', 'var(--text-muted)')}>취소</button>
+              <button type="button" onClick={sendMail} disabled={sending} style={{ ...btn('#059669'), opacity: sending ? 0.6 : 1 }}><Mail size={14} /> {sending ? '보내는 중…' : '보내기'}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="no-print" style={card}>
         <div style={{ fontWeight: 800, fontSize: '1rem', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>

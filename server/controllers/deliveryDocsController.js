@@ -10,7 +10,10 @@ import BillingSchedule from '../models/BillingSchedule.js';
 import '../models/Company.js';
 import '../models/Customer.js';
 import { saveDocument, readSavedFile } from '../utils/documentStorageService.js';
-import { sendEndDocMail } from '../utils/mailService.js';
+import { sendEndDocMail, sendTakeoverGuideMail } from '../utils/mailService.js';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import { logActivity, ACTIONS } from '../utils/activityLog.js';
 import { mergeCarModel } from '../utils/carModel.js';
 import { vehicleEndOf, lastDayOf } from '../utils/contractTerm.js';
 import { describeTireProvision } from '../../shared/quoteCalc.js';
@@ -651,6 +654,76 @@ export const getEndDocFile = async (req, res) => {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(doc.fileName || 'end.pdf')}`);
     res.send(buffer);
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/* ── 차량 인수 안내 메일 (자금팀 > 인수 시 안내사항) ───────────────────────── */
+
+/**
+ * 고객이 작성할 자동차양도증명서. 작성할 곳 세 군데(을(양수인) 란, 주행거리, 양수인 서명란)에 V 표시를 해 둔 양식이다
+ * (대표님 2026-12-02, Dropbox 08.계약만료시준비서류 '안내문 설정_자동차양도증명서' 1쪽).
+ */
+const TRANSFER_FORM_PATH = fileURLToPath(new URL('../assets/takeover-transfer-form.pdf', import.meta.url));
+export const TRANSFER_FORM_NAME = '자동차양도증명서(작성할 곳 V 표시).pdf';
+const readTransferForm = () => fs.promises.readFile(TRANSFER_FORM_PATH);
+
+/** @route GET /api/delivery-docs/takeover-form — 화면에서 양도증명서를 열어 보거나 인쇄할 때 */
+export const getTakeoverForm = async (req, res) => {
+  try {
+    const buf = await readTransferForm();
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(TRANSFER_FORM_NAME)}`);
+    res.send(buf);
+  } catch (error) {
+    res.status(500).json({ success: false, message: `양도증명서 양식을 읽지 못했습니다: ${error.message}` });
+  }
+};
+
+const fileNameOf = (file) => Buffer.from(file?.originalname || '', 'latin1').toString('utf8').replace(/[\\/:*?"<>|\r\n]/g, '_');
+
+/**
+ * 인수 안내문 PDF와 자동차양도증명서를 고객에게 메일로 보낸다. 담당자가 [메일 보내기]를 눌렀을 때만 나간다.
+ * 안내문은 08.계약만료시준비서류 > 차량번호 폴더에도 남긴다(인쇄할 때와 같은 곳).
+ * @route POST /api/delivery-docs/takeover-guide/send (multipart: file, to, cc?, subject, body, partyName, plateNo, contractId?)
+ */
+export const sendTakeoverGuide = async (req, res) => {
+  try {
+    if (!req.file || req.file.mimetype !== 'application/pdf') return res.status(400).json({ success: false, message: '안내문 PDF를 만들지 못했습니다.' });
+    const to = String(req.body.to || '').trim();
+    const cc = String(req.body.cc || '').trim();
+    const subject = String(req.body.subject || '').trim();
+    const body = String(req.body.body || '').trim();
+    const partyName = String(req.body.partyName || '').trim();
+    const plateNo = String(req.body.plateNo || '').trim();
+    if (!isEmail(to)) return res.status(400).json({ success: false, message: '받는 사람 이메일을 확인해 주세요.' });
+    if (cc && !isEmail(cc)) return res.status(400).json({ success: false, message: '참조 이메일을 확인해 주세요. 한 주소만 적을 수 있습니다.' });
+    if (!subject || !body) return res.status(400).json({ success: false, message: '제목과 본문을 적어 주세요.' });
+
+    const guideName = fileNameOf(req.file) || '차량인수안내.pdf';
+    const files = [
+      { fileName: guideName, buffer: req.file.buffer, contentType: 'application/pdf' },
+      { fileName: TRANSFER_FORM_NAME, buffer: await readTransferForm(), contentType: 'application/pdf' }
+    ];
+    await sendTakeoverGuideMail({ to, cc, mailSubject: subject, mailBody: body, files });
+
+    // 폴더 저장은 메일이 나간 뒤 덤이다. 실패해도 발송은 된 것이라 알리기만 한다
+    let saveNote = '';
+    if (partyName && plateNo) {
+      try {
+        await saveDocument({ partyName, kind: 'expiry', subFolder: plateNo, fileName: guideName, fileBuffer: req.file.buffer });
+      } catch (e) {
+        saveNote = ` (안내문 파일은 폴더에 남기지 못했습니다: ${e.message})`;
+      }
+    }
+    const contractId = String(req.body.contractId || '');
+    logActivity({
+      req, dept: '계약·출고부', action: ACTIONS.CONTRACT_TAKEOVER,
+      target: /^[a-f0-9]{24}$/.test(contractId) ? { model: 'Contract', id: contractId } : undefined,
+      summary: `차량 인수 안내 메일 보냄: ${partyName} ${plateNo} → ${to} (안내문·양도증명서)`
+    });
+    res.json({ success: true, message: `${to}(으)로 인수 안내문과 자동차양도증명서를 보냈습니다.${saveNote}` });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

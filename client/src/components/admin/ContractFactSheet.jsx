@@ -2,7 +2,8 @@
  * 계약사실 증명원 + 상환스케쥴.
  *
  * 양식은 Dropbox "계약사실 증명원_인도일, 계약 종료일.xlsx"의 두 시트 그대로다(2026-10-23 대표님).
- * 차 한 대마다 [계약사실 증명원 1장 + 상환스케쥴 1장]을 그린다. 차가 여러 대인 계약은 그만큼 이어 붙인다.
+ * 계약 하나에 [계약사실 증명원 1장 + 상환스케쥴 1장]을 그린다(대표님 2026-12-02). 차가 여러 대면 금액은 합계로 적고,
+ * 차마다 다른 값(차량번호·차대번호·차종·색상·인도일·월 대여료)은 '별첨 차량 목록' 장으로 뒤에 붙인다. 관공서에도 이대로 낸다.
  *
  * 한 장은 A4(794 × 1122px, 96dpi) 크기로 그리고 장마다 나눈다. PDF는 여백 0으로 떠서 한 장이 A4 한 장이 된다.
  * 값은 서버(deliveryDocsController.buildDeliveryDocs)가 만든 것을 그대로 쓴다. 발송 전 확인도 같은 값으로 하기 때문이다.
@@ -88,6 +89,8 @@ function Page({ children, last }) {
 function FactPage({ data, doc, last }) {
   const p = data.party;
   const ins = doc.insurance || {};
+  const many = doc.count > 1;
+  const total = many ? ` (${doc.count}대 합계)` : '';
   return (
     <Page last={last}>
       <Header title="계약사실 증명원(개인/법인)" />
@@ -109,11 +112,11 @@ function FactPage({ data, doc, last }) {
 
       <Section title="3. 상품조건">
         <Grid rows={[
-          [['차량가격', `${won(doc.carPrice)} 원`], ['인수가', doc.takeoverNote || (doc.takeoverPrice ? `${won(doc.takeoverPrice)} 원` : '만기시 반납')], ['주행약정거리', doc.mileage ? `${won(doc.mileage)} km` : '-']],
-          [['상품구분', '장기렌트'], ['보증금', `${won(doc.deposit)} 원`], ['대여기간', doc.termMonths ? `${doc.termMonths} 개월` : '-']],
-          [['인수가능여부', doc.takeoverText], ['선납금', `${won(doc.advancePayment)} 원`], ['계산서발행일', '영업일 기준 3일 후']],
+          [['차량가격', `${won(doc.carPrice)} 원${total}`], ['인수가', doc.takeoverNote || (doc.takeoverPrice ? `${won(doc.takeoverPrice)} 원` : '만기시 반납')], ['주행약정거리', doc.mileage ? `${won(doc.mileage)} km` : '-']],
+          [['상품구분', '장기렌트'], ['보증금', `${won(doc.deposit)} 원${total}`], ['대여기간', doc.termMonths ? `${doc.termMonths} 개월` : '-']],
+          [['인수가능여부', doc.takeoverText], ['선납금', `${won(doc.advancePayment)} 원${total}`], ['계산서발행일', '영업일 기준 3일 후']],
           [['위약금률', blank(doc.earlyRate)], ['연체이율', blank(doc.lateRate)], ['대여료결제일', dayText(doc.paymentDay)]],
-          [['납입방법', 'CMS'], ['대여료 납입주기', '매월 납부'], ['월대여료', <>{won(doc.monthlyFee)} 원 <span style={{ fontSize: '9px', color: '#555' }}>(VAT포함)</span></>]],
+          [['납입방법', 'CMS'], ['대여료 납입주기', '매월 납부'], ['월대여료', <>{won(doc.monthlyFee)} 원 <span style={{ fontSize: '9px', color: '#555' }}>(VAT포함{many ? `, ${doc.count}대 합계` : ''})</span></>]],
           [['차량인도일', blank(doc.deliveryDate)], ['계약종료일', blank(doc.endDate)], ['첫달 결제일', blank(doc.firstDueDate)]]
         ]} />
         <div style={{ height: '6px' }} />
@@ -132,7 +135,7 @@ function FactPage({ data, doc, last }) {
         <div style={{ position: 'relative' }}>
           <Grid rows={[
             [['고객명', blank(p.name)], [p.bizNoLabel || '사업자번호', blank(p.bizNo)]],
-            [['보증금', `${won(doc.deposit)} 원`], ['수수료', data.commission ? `${data.commission} 원` : '-']]
+            [['보증금', `${won(doc.deposit)} 원${total}`], ['수수료', data.commission ? `${data.commission} 원` : '-']]
           ]} />
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px', margin: '12px 0 12px' }}>
             <span>위의 금액을 정히 영수함</span>
@@ -172,6 +175,114 @@ function FactPage({ data, doc, last }) {
     </Page>
   );
 }
+
+const APPENDIX_ROWS = 30; // 별첨 한 장에 넣는 차 수
+
+/** 별첨 차량 목록. 차가 여러 대인 계약에서 차마다 다른 값을 적는다 */
+function AppendixPages({ data, docs, last }) {
+  const chunks = [];
+  for (let i = 0; i < docs.length; i += APPENDIX_ROWS) chunks.push(docs.slice(i, i + APPENDIX_ROWS));
+  const cell = { border: `1px solid ${C.line}`, padding: '0 5px', fontSize: '11px', height: '24px', lineHeight: '14px', textAlign: 'center', verticalAlign: 'middle', wordBreak: 'keep-all' };
+  const head = { ...cell, background: C.label, fontWeight: 700, height: '26px' };
+  const sum = docs.reduce((s, d) => s + (Number(d.monthlyFee) || 0), 0);
+  return chunks.map((chunk, ci) => (
+    <Page key={ci} last={last && ci === chunks.length - 1}>
+      <Header title={ci ? '별첨 차량 목록 (이어서)' : '별첨 차량 목록'} />
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', margin: '0 0 6px' }}>
+        <span>고객명 : <b>{blank(data.party.name)}</b></span>
+        <span>계약번호 : {blank(data.contractNo)} · 총 {docs.length}대</span>
+      </div>
+      <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+        <colgroup>
+          <col style={{ width: '6%' }} /><col style={{ width: '13%' }} /><col style={{ width: '21%' }} /><col style={{ width: '25%' }} />
+          <col style={{ width: '12%' }} /><col style={{ width: '11%' }} /><col style={{ width: '12%' }} />
+        </colgroup>
+        <thead>
+          <tr>{['번호', '차량번호', '차대번호', '차종', '색상', '인도일', '월대여료'].map((h) => <th key={h} style={head}>{h}</th>)}</tr>
+        </thead>
+        <tbody>
+          {chunk.map((d, i) => (
+            <tr key={d.vehicleId}>
+              <td style={cell}>{ci * APPENDIX_ROWS + i + 1}</td>
+              <td style={cell}>{blank(d.plateNo)}</td>
+              <td style={{ ...cell, fontSize: '10.5px' }}>{blank(d.vin)}</td>
+              <td style={{ ...cell, fontSize: '10.5px' }}>{blank(d.carModel)}</td>
+              <td style={{ ...cell, fontSize: '10.5px' }}>{blank(d.color)}</td>
+              <td style={cell}>{blank(d.deliveryDate)}</td>
+              <td style={{ ...cell, textAlign: 'right' }}>{won(d.monthlyFee)}</td>
+            </tr>
+          ))}
+          {ci === chunks.length - 1 && (
+            <tr>
+              <td colSpan={6} style={head}>월대여료 합계 (VAT포함)</td>
+              <td style={{ ...cell, textAlign: 'right', fontWeight: 700 }}>{won(sum)}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <div style={{ marginTop: '8px', fontSize: '10.5px', color: '#444' }}>* 이 목록은 계약사실 증명원과 상환스케쥴의 별첨입니다.</div>
+    </Page>
+  ));
+}
+
+/**
+ * 차가 여러 대인 계약을 한 장짜리 값으로 합친다.
+ * 금액은 더하고, 모든 차가 같은 값은 그대로, 다른 값은 '별첨 참조'로 적는다.
+ * 계약 차량 전체를 고르면 상환스케쥴은 청구서와 같은 계약 회차 금액(ending.rounds)을 쓴다. 차마다 나눈 금액을 다시 더하면 끝전이 어긋난다.
+ */
+const mergeContractDocs = (data, docs) => {
+  if (docs.length <= 1) return docs[0] ? { ...docs[0], count: 1 } : null;
+  const SEE = '별첨 참조';
+  const same = (pick) => {
+    const vals = new Set(docs.map((d) => String(pick(d) ?? '')));
+    return vals.size === 1 ? pick(docs[0]) : SEE;
+  };
+  const sum = (k) => docs.reduce((s, d) => s + (Number(d[k]) || 0), 0);
+  const dates = (k) => {
+    const list = [...new Set(docs.map((d) => d[k]).filter(Boolean))].sort();
+    return list.length <= 1 ? list[0] || '' : `${list[0]} ~ ${list[list.length - 1]}`;
+  };
+  const models = [...new Set(docs.map((d) => d.carModel).filter(Boolean))];
+  const all = docs.length === (data.docs || []).length;
+  const contractRounds = all ? (data.ending?.rounds || []) : [];
+  const byNo = new Map();
+  docs.forEach((d) => (d.schedule || []).forEach((r) => {
+    const cur = byNo.get(r.no) || { no: r.no, dueDate: r.dueDate, amount: 0 };
+    cur.amount += Number(r.amount) || 0;
+    byNo.set(r.no, cur);
+  }));
+  const schedule = contractRounds.length
+    ? contractRounds.map((r) => ({ no: r.no, dueDate: r.dueDate, amount: Number(r.amount) || 0 }))
+    : [...byNo.values()].sort((a, b) => a.no - b.no);
+  const mileage = same((d) => d.mileage);
+  return {
+    ...docs[0],
+    vehicleId: 'all',
+    count: docs.length,
+    plateNo: `${SEE} (${docs.length}대)`,
+    vin: SEE,
+    carModel: models.length <= 1 ? models[0] || '' : `${models[0]} 외 ${models.length - 1}종`,
+    color: same((d) => d.color),
+    options: same((d) => d.options),
+    carPrice: sum('carPrice'),
+    takeoverPrice: sum('takeoverPrice'),
+    takeoverText: same((d) => d.takeoverText),
+    mileage: mileage === SEE ? 0 : mileage,
+    deposit: sum('deposit'),
+    advancePayment: sum('advancePayment'),
+    monthlyFee: sum('monthlyFee'),
+    deliveryDate: dates('deliveryDate'),
+    endDate: dates('endDate'),
+    emergency: same((d) => d.emergency),
+    regularCheck: same((d) => d.regularCheck),
+    generalMaintenance: same((d) => d.generalMaintenance),
+    consumables: same((d) => d.consumables),
+    tireText: same((d) => d.tireText),
+    accidentRepair: same((d) => d.accidentRepair),
+    insurance: Object.fromEntries(Object.keys(docs[0].insurance || {}).map((k) => [k, same((d) => d.insurance?.[k])])),
+    schedule
+  };
+};
 
 // 상환스케쥴 표에 쓸 수 있는 높이(px). 첫 장은 위 요약 칸이 있어 낮다. 합계 줄도 이 안에 든다.
 const FIRST_BODY_H = 800;
@@ -219,7 +330,7 @@ function SchedulePages({ data, doc, isLastDoc }) {
               [['고객명', blank(data.party.name)], ['차량번호', blank(doc.plateNo)]],
               [['선수금', `${won(doc.advancePayment)} 원`], ['인도일', blank(doc.deliveryDate)]],
               [['보증금', `${won(doc.deposit)} 원`], ['실행일', blank(doc.firstDueDate)]],
-              [['월렌트료', `${won(doc.monthlyFee)} 원`], ['렌트종료일', blank(doc.endDate)]]
+              [['월렌트료', `${won(doc.monthlyFee)} 원${doc.count > 1 ? ` (${doc.count}대 합계)` : ''}`], ['렌트종료일', blank(doc.endDate)]]
             ].map((row, i) => (
               <tr key={i}>
                 {row.map(([l, v], j) => [
@@ -275,14 +386,14 @@ function SchedulePages({ data, doc, isLastDoc }) {
 export default function ContractFactSheet({ data, innerRef, parts = 'both' }) {
   if (!data) return null;
   const docs = data.docs || [];
+  const doc = mergeContractDocs(data, docs);
+  if (!doc) return null;
+  const appendix = docs.length > 1;
   return (
     <div ref={innerRef} className="print-fit" style={{ width: `${PAGE_W}px`, background: '#fff' }}>
-      {docs.map((doc, i) => (
-        <div key={doc.vehicleId}>
-          {parts !== 'schedule' && <FactPage data={data} doc={doc} last={parts === 'fact' && i === docs.length - 1} />}
-          {parts !== 'fact' && <SchedulePages data={data} doc={doc} isLastDoc={i === docs.length - 1} />}
-        </div>
-      ))}
+      {parts !== 'schedule' && <FactPage data={data} doc={doc} last={parts === 'fact' && !appendix} />}
+      {parts !== 'fact' && <SchedulePages data={data} doc={doc} isLastDoc={!appendix} />}
+      {appendix && <AppendixPages data={data} docs={docs} last />}
     </div>
   );
 }

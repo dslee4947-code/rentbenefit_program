@@ -20,7 +20,6 @@ const PARTS = [
   ['both', '둘 다 (한 파일)']
 ];
 const PART_NAME = { fact: '계약사실증명원', schedule: '상환스케쥴표', both: '계약사실증명원_상환스케쥴표' };
-const normPlate = (v) => String(v || '').replace(/\s+/g, '');
 
 /**
  * 계약사실 증명원 · 상환스케쥴표 만들기 (장기렌트 청구서 아래).
@@ -30,9 +29,9 @@ const normPlate = (v) => String(v || '').replace(/\s+/g, '');
  * 계약을 찾아 차와 서류(증명원 / 상환스케쥴표 / 둘 다)를 고르고, PDF로 받거나 계약서 폴더에 저장하거나 고객 메일로 보낸다.
  * 메일은 담당자가 [메일 보내기]를 눌렀을 때만 나간다. 고지서에서 띄울 때는 관공서에 내는 용도라 메일 칸이 없다.
  *
- * 고지서 관리에서도 이 화면을 그대로 띄운다. 그때는 contractId·plateNo를 받아 그 차로 바로 연다.
+ * 고지서 관리에서도 이 화면을 그대로 띄운다. 그때는 contractId를 받아 그 계약을 바로 연다(계약 전체 한 세트).
  */
-export default function ContractFactView({ showToast, currentUser, contractId: presetContract, plateNo: presetPlate, onClose }) {
+export default function ContractFactView({ showToast, currentUser, contractId: presetContract, onClose }) {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState(null);
   const [open, setOpen] = useState(null); // buildDeliveryDocs 결과
@@ -47,7 +46,7 @@ export default function ContractFactView({ showToast, currentUser, contractId: p
   const canEdit = currentUser?.role !== 'viewer';
   const headers = { 'X-User-Role': currentUser?.role || 'viewer' };
 
-  const openOne = useCallback(async (contractId, plate) => {
+  const openOne = useCallback(async (contractId) => {
     const data = await fetch(`${API_HOST}/api/delivery-docs/${contractId}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
     if (!data?.success) { showToast?.(data?.message || '계약을 불러오지 못했습니다.', 'error'); return; }
     const d = data.data;
@@ -62,16 +61,15 @@ export default function ContractFactView({ showToast, currentUser, contractId: p
       receiptDate: d.overrides?.receiptDate || '',
       residentFront: d.overrides?.residentFront || ''
     });
-    // 고지서에서 왔으면 그 차로, 차가 한 대면 그 차로 고른다
-    const hit = plate ? d.docs.find((x) => normPlate(x.plateNo) === normPlate(plate)) : null;
-    setVehicleId(hit?.vehicleId || (d.docs.length === 1 ? d.docs[0].vehicleId : ''));
+    // 계약 하나에 한 세트가 기본이다. 고지서에서 왔어도 계약 전체로 낸다(대표님 2026-12-02). 차 한 대만 뽑으려면 차량 칸에서 고른다
+    setVehicleId(d.docs.length === 1 ? d.docs[0].vehicleId : '');
   }, [showToast]);
 
   useEffect(() => {
     if (!presetContract) return undefined;
-    const t = setTimeout(() => openOne(presetContract, presetPlate), 0);
+    const t = setTimeout(() => openOne(presetContract), 0);
     return () => clearTimeout(t);
-  }, [presetContract, presetPlate, openOne]);
+  }, [presetContract, openOne]);
 
   const search = async (e) => {
     e?.preventDefault();
@@ -243,7 +241,7 @@ export default function ContractFactView({ showToast, currentUser, contractId: p
                     <td style={{ padding: '0.5rem' }}><b>{f.partyName}</b> <span style={{ color: 'var(--text-muted)' }}>{f.contractNo} · {f.contractStatus}</span></td>
                     <td style={{ padding: '0.5rem' }}>{f.vehicles.map((v) => `${v.plateNo || '(번호 없음)'} ${v.carModel}`).join(', ') || '-'}</td>
                     <td style={{ padding: '0.5rem', textAlign: 'right' }}>
-                      <button type="button" onClick={() => openOne(f.contractId, /\d{2,3}[가-힣]\d{4}/.test(query.replace(/\s+/g, '')) ? query : '')} style={btn('var(--primary)')}><FileText size={14} /> 열기</button>
+                      <button type="button" onClick={() => openOne(f.contractId)} style={btn('var(--primary)')}><FileText size={14} /> 열기</button>
                     </td>
                   </tr>
                 ))}
@@ -270,7 +268,7 @@ export default function ContractFactView({ showToast, currentUser, contractId: p
             <label>
               <div style={{ fontWeight: 700, marginBottom: '0.2rem' }}>차량</div>
               <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} style={input}>
-                {open.docs.length > 1 && <option value="">계약 차량 전체 ({open.docs.length}대)</option>}
+                {open.docs.length > 1 && <option value="">계약 전체 한 세트 ({open.docs.length}대, 별첨 차량 목록)</option>}
                 {open.docs.map((d) => (
                   <option key={d.vehicleId} value={d.vehicleId}>{d.plateNo || '(번호 없음)'} · {d.carModel}</option>
                 ))}

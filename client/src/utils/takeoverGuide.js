@@ -1,0 +1,136 @@
+/**
+ * 만기 인수 고객에게 보내는 안내와 직원 체크리스트(대표님 2026-12-02).
+ *
+ * 문구는 청담건설 레이 101호2198 인수 때 보낸 안내(2026-11)를 따른다.
+ * 진행 순서: 입금 → 양도증명서 발송 → 고객이 날인해 서류와 함께 회신 → 대행업체가 이전 등록.
+ * 인수는 렌트 종료일로부터 1주일 안에 끝나야 한다.
+ */
+
+import { korDate } from './endDocStyle.js';
+
+const won = (n) => `${(Number(n) || 0).toLocaleString('ko-KR')}원`;
+export const toNum = (v) => Number(String(v ?? '').replace(/[^\d-]/g, '')) || 0;
+
+/** 고객이 보내 줄 서류(법인 기준). 한 줄이 한 항목이다 */
+export const DEFAULT_TAKEOVER_DOCS = [
+  '양도증명서 3부 (매수인 법인인감 날인 필수)',
+  '법인인감증명서 (최근 1개월 내 발급분)',
+  '법인 등기부등본 (최근 1개월 내 발급분)',
+  '사업자등록증 사본',
+  '대표자 신분증 사본 및 연락처',
+  '위임장 (법인인감 날인)',
+  '자동차보험 가입 (담당 팀장이 별도로 안내 전화드립니다)'
+];
+
+export const SEND_TO = '서울시 서초구 양재대로 11길 36 서울오토갤러리 은관 505호 ㈜렌트베네핏';
+
+/**
+ * 납부 금액 줄. 보증금은 인수가에서 빼는 것(상계)이라 마이너스 줄로 둔다.
+ * @returns {{ rows: Array<[string, number]>, total: number }}
+ */
+export const takeoverAmounts = (form) => {
+  const rows = [
+    [`마지막 렌트료${form.lastRound ? ` (${form.lastRound}회차)` : ''}`, toNum(form.lastRent)],
+    ['미납 통행료·과태료', toNum(form.fines)],
+    ['인수가', toNum(form.takeoverPrice)],
+    ['보증금 상계', -toNum(form.deposit)]
+  ].filter(([, v]) => v !== 0);
+  return { rows, total: rows.reduce((s, [, v]) => s + v, 0) };
+};
+
+/** 진행 순서. 날짜를 비워 두면 그 부분은 빼고 적는다 */
+export const takeoverSteps = (form) => {
+  const pay = korDate(form.payDue);
+  const docs = korDate(form.docsDue);
+  const reg = korDate(form.registerDate);
+  return [
+    `${pay ? `${pay}까지 ` : ''}마지막 렌트료 및 인수가 입금`,
+    '당사에서 양도증명서(3부) 발송',
+    `양도증명서에 ${form.personal ? '인감' : '법인인감'} 날인 후, 아래 요청 서류와 함께 ${docs ? `${docs}까지 ` : ''}당사로 회신`,
+    `서류 접수 후 대행업체에서 직접 연락드려${reg ? `, ${reg}에` : ''} 차량번호 변경 및 이전 등록 진행`
+  ];
+};
+
+/** 화면에서 고친 서류 목록(form.docs)이 있으면 그것을, 없으면 기본 목록을 쓴다 */
+export const takeoverDocLines = (form) => (typeof form.docs === 'string'
+  ? form.docs.split('\n').map((t) => t.trim()).filter(Boolean)
+  : DEFAULT_TAKEOVER_DOCS);
+
+/**
+ * 주의 문구. pay는 납부 금액 아래에, deadline은 안내 끝에 붙는다.
+ * @returns {{ pay: string[], deadline: string[] }}
+ */
+export const takeoverNotes = (form) => {
+  const pay = korDate(form.payDue);
+  const reg = korDate(form.registerDate);
+  const docs = korDate(form.docsDue);
+  return {
+    pay: [
+      form.cmsSkip && `위 합계를 입금해 주시면 ${korDate(form.cmsSkip)} CMS 출금은 진행되지 않습니다.`,
+      '차량 인수는 렌트 종료일로부터 1주일 이내에 완료되어야 하여, 기한 내 입금 부탁드립니다.'
+    ].filter(Boolean),
+    deadline: reg && (docs || pay)
+      ? [`${reg} 등록 진행을 위해 입금과 서류 모두 ${docs || pay}까지 완료 부탁드립니다. 서류가 당사에 도착해야 대행업체의 번호 변경 및 등록 절차가 시작됩니다.`]
+      : []
+  };
+};
+
+/** 메일·문자에 붙여 넣을 글 */
+export const takeoverGuideText = (form, account) => {
+  const { rows, total } = takeoverAmounts(form);
+  const car = [form.carModel, form.plateNo && `(${form.plateNo})`].filter(Boolean).join('');
+  const end = korDate(form.endDate);
+  const notes = takeoverNotes(form);
+  return [
+    '[㈜렌트베네핏] 차량 인수 절차 안내', '',
+    '안녕하십니까.', `㈜렌트베네핏 ${form.manager || '담당자'}입니다.`, '',
+    '오랜 기간 이용해 주셔서 감사드립니다.',
+    `${car || '차량'}의 렌트 계약이 ${end || '계약 종료일에'} 만기되어, 인수 절차를 안내드립니다.`, '',
+    '■ 진행 순서', ...takeoverSteps(form).map((t, i) => `${i + 1}. ${t}`), '',
+    '■ 납부 금액', ...rows.map(([k, v]) => `-.${k} : ${won(v)}`), `-.합계 : ${won(total)}`,
+    form.payDue && `-.납부 기한 : ${korDate(form.payDue)}`,
+    ...notes.pay.map((t) => `※ ${t}`), '',
+    '■ 입금 계좌 안내', `-.계좌번호 : ${account.accountNo} (${account.bankName})`, `-.예금주 : ${account.holder}`, '',
+    '■ 요청 서류', ...takeoverDocLines(form).map((t) => `-.${t}`), '',
+    '■ 서류 보내실 곳', `-.${form.sendTo || SEND_TO}`, '',
+    ...notes.deadline.map((t) => `※ ${t}`),
+    '문의사항은 언제든 연락 주십시오.', '감사합니다.', '',
+    `㈜렌트베네핏 ${form.manager || '담당자'} 드림`
+  ].filter((t) => typeof t === 'string').join('\n');
+};
+
+/** 직원 체크리스트. 화면에만 보이고 고객 안내문에는 들어가지 않는다 */
+export const TAKEOVER_CHECKLIST = [
+  {
+    title: '안내 전',
+    items: [
+      '계약 만기 처리 비교표로 고객이 인수를 골랐는지 확인',
+      '마지막 회차와 미납 회차 확인 (청구 화면)',
+      '고지서 관리에서 미납 통행료·과태료 확인',
+      '보증금이 있으면 인수가에서 뺄 금액 확인',
+      '고객에게 이 안내문 보내기 (메일 또는 문자 복사)'
+    ]
+  },
+  {
+    title: '입금·서류',
+    items: [
+      '합계 금액 입금 확인',
+      '합계를 받았으면 마지막 회차 CMS 출금 중지',
+      '양도증명서 3부 발송',
+      '고객 서류 도착 확인 (인감증명서·등기부등본은 1개월 내 발급분인지)',
+      '보험 담당 팀장이 고객 보험 가입 안내'
+    ]
+  },
+  {
+    title: '이전 등록 후',
+    items: [
+      '대행업체 이전 등록 완료와 새 차량번호 확인',
+      '세금계산서 발행 (인수가)',
+      '계약서 목록 > [반납·인수] > [인수] 처리. 인수가는 계약상 금액 전액',
+      '보증금을 상계했으면 원장에 "보증금 상계" 줄도 함께 적기',
+      '계약종료 확인서를 "만기 후 인수"로 만들어 보내기',
+      '회사 보험 해지, 감차 공문, CMS 해지',
+      '이전일 뒤 도착하는 과태료·통행료는 새 소유자에게 안내'
+    ]
+  }
+];

@@ -1,0 +1,307 @@
+import { useRef, useState } from 'react';
+import { Search, Printer, Copy, FileText, X, CheckSquare } from 'lucide-react';
+import { korDate, PAGE_W, LINE, NAVY, NOTE_BG, RED, labelCell, moneyCell, tableStyle, won } from '../../utils/endDocStyle.js';
+import {
+  DEFAULT_TAKEOVER_DOCS, SEND_TO, TAKEOVER_CHECKLIST, takeoverAmounts, takeoverDocLines, takeoverGuideText, takeoverNotes, takeoverSteps
+} from '../../utils/takeoverGuide.js';
+import { printFitted, makeFittedPdf } from '../../utils/printFit.js';
+import { A4Page, Band, DocHead, PairTable } from './EndDocParts.jsx';
+import { DEPOSIT_ACCOUNT } from './InvoiceSheet.jsx';
+
+const API_HOST = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : `http://${window.location.hostname}:5000`);
+// 안내문만 A4 한 장에 찍는다(반납 시 안내사항과 같은 방식)
+const PRINT_CSS = `@media print {
+  @page { size: A4 portrait; margin: 0 !important; }
+  body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+  aside, header, nav, footer, button, .no-print, body .desktop-sidebar, body .mobile-header { display: none !important; }
+  main, body .main-content, body .admin-container { padding: 0 !important; margin: 0 !important; overflow: visible !important; background: #fff !important; }
+  .takeover-guide-preview { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; overflow: visible !important;
+    background: #fff !important; padding: 0 !important; margin: 0 !important; border: none !important; border-radius: 0 !important; }
+}`;
+const todayYmd = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+const ACCOUNT = DEPOSIT_ACCOUNT;
+
+const EMPTY = {
+  party: '', plateNo: '', carModel: '', endDate: '', personal: false,
+  lastRound: '', lastRent: '', fines: '', takeoverPrice: '', deposit: '',
+  payDue: '', cmsSkip: '', docsDue: '', registerDate: '',
+  manager: '이두식 팀장', sendTo: SEND_TO, issueDate: todayYmd(), docs: null
+};
+
+/** 고객에게 보내는 인수 안내문(A4 한 장) */
+export function TakeoverGuideSheet({ form, innerRef }) {
+  const { rows, total } = takeoverAmounts(form);
+  const notes = takeoverNotes(form);
+  const text = { fontSize: '13px', lineHeight: 1.55 };
+  const box = { border: LINE, borderTop: 'none', padding: '10px 16px', ...text };
+  return (
+    <div ref={innerRef} className="print-fit" style={{ width: `${PAGE_W}px`, background: '#fff' }}>
+      <A4Page padding="40px 50px">
+        <DocHead title="차량 인수 절차 안내" sub="장기렌트 계약 만기에 따른 차량 인수 절차를 안내해 드립니다." issueDate={form.issueDate} />
+        <Band top={6}>1.  인수 차량</Band>
+        <PairTable label="16%" value="34%" rows={[
+          ['임차인명', form.party, '차량번호', form.plateNo],
+          ['차종', form.carModel, '계약 종료일', korDate(form.endDate) || '']
+        ]} />
+
+        <Band top={16}>2.  진행 순서</Band>
+        <div style={box}>
+          {takeoverSteps(form).map((t, i) => <div key={i}>{i + 1}. {t}</div>)}
+        </div>
+
+        <Band top={16}>3.  납부 금액</Band>
+        <table style={tableStyle}>
+          <colgroup><col style={{ width: '50%' }} /><col style={{ width: '50%' }} /></colgroup>
+          <tbody>
+            {rows.map(([k, v]) => (
+              <tr key={k}><td style={labelCell}>{k}</td><td style={moneyCell}>{v < 0 ? `- ${won(-v)}` : won(v)}</td></tr>
+            ))}
+            <tr>
+              <td style={{ ...labelCell, background: NOTE_BG }}>합계{form.payDue ? ` (납부 기한 ${korDate(form.payDue)})` : ''}</td>
+              <td style={{ ...moneyCell, background: NOTE_BG, color: RED, fontWeight: 800 }}>{won(total)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div style={{ ...text, fontSize: '12px', marginTop: '5px', color: '#333' }}>
+          {notes.pay.map((t) => <div key={t}>※ {t}</div>)}
+          <div style={{ marginTop: '3px' }}>입금 계좌 : <b>{ACCOUNT.bankName} {ACCOUNT.accountNo}</b> (예금주 {ACCOUNT.holder})</div>
+        </div>
+
+        <Band top={16}>4.  요청 서류</Band>
+        <div style={box}>
+          {takeoverDocLines(form).map((t) => <div key={t}>• {t}</div>)}
+        </div>
+        <div style={{ ...text, fontSize: '12px', marginTop: '5px' }}>서류 보내실 곳 : <b>{form.sendTo || SEND_TO}</b></div>
+
+        {notes.deadline.map((t) => (
+          <div key={t} style={{ marginTop: '12px', padding: '8px 12px', background: NOTE_BG, border: LINE, color: NAVY, fontWeight: 700, ...text }}>※ {t}</div>
+        ))}
+
+        <div style={{ marginTop: '14px', ...text, color: '#333' }}>
+          문의사항은 담당자{form.manager ? `(${form.manager})` : ''} 또는 렌트베네핏(☎ 02-547-0303)으로 연락 주시기 바랍니다. 오랜 기간 이용해 주셔서 감사합니다.
+        </div>
+      </A4Page>
+    </div>
+  );
+}
+
+/**
+ * 만기 인수 고객에게 보내는 안내문과 직원 체크리스트(대표님 2026-12-02, 청담건설 101호2198 인수 안내를 본뜸).
+ * 계약을 찾으면 고객·차량·종료일·인수가·보증금·월 렌트료를 채운다. 메일은 보내지 않는다(문구 복사·인쇄·PDF만).
+ */
+export default function TakeoverGuideView({ showToast }) {
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState(null);
+  const [contract, setContract] = useState(null);
+  const [form, setForm] = useState(EMPTY);
+  const [checked, setChecked] = useState({});
+  const sheetRef = useRef(null);
+
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+
+  const search = async (e) => {
+    e?.preventDefault();
+    const q = query.trim();
+    if (q.length < 2) { showToast?.('두 글자 이상 넣어 주세요.', 'error'); return; }
+    const data = await fetch(`${API_HOST}/api/delivery-docs/search?q=${encodeURIComponent(q)}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
+    if (!data?.success) { showToast?.(data?.message || '찾지 못했습니다.', 'error'); return; }
+    setFound(data.items || []);
+  };
+
+  const pickCar = (d, car) => {
+    setChecked({});
+    setForm((f) => ({
+      ...EMPTY,
+      manager: f.manager,
+      sendTo: f.sendTo,
+      issueDate: todayYmd(),
+      party: d.party?.name || '',
+      personal: !!d.party?.personal,
+      plateNo: car?.plateNo || '',
+      carModel: car?.carModel || '',
+      endDate: car?.endDate || '',
+      lastRent: car?.monthlyFee ? String(car.monthlyFee) : '',
+      takeoverPrice: car?.takeoverPrice ? String(car.takeoverPrice) : '',
+      deposit: car?.deposit ? String(car.deposit) : ''
+    }));
+  };
+  const openOne = async (contractId) => {
+    const data = await fetch(`${API_HOST}/api/delivery-docs/${contractId}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
+    if (!data?.success) { showToast?.(data?.message || '계약을 불러오지 못했습니다.', 'error'); return; }
+    setContract(data.data);
+    setFound(null);
+    pickCar(data.data, data.data.docs?.[0]);
+  };
+
+  const fileName = () => `차량인수안내_${form.party || '고객'}_${form.plateNo || ''}`.replace(/\s+/g, '');
+  const print = async () => {
+    printFitted(sheetRef.current, { orientation: 'portrait', marginMm: 0, title: fileName() });
+    // 인쇄한 안내문을 08.계약만료시준비서류 > 차량번호 폴더에도 남긴다(반납 안내와 같은 곳). 저장이 안 돼도 인쇄는 그대로다
+    if (!form.party.trim() || !form.plateNo.trim()) { showToast?.('임차인명·차량번호가 없어 안내문 파일은 남기지 않았습니다.', 'warning'); return; }
+    try {
+      const blob = await makeFittedPdf(sheetRef.current, { orientation: 'portrait', marginMm: 0, onePage: true });
+      const fd = new FormData();
+      fd.append('file', blob, 'takeover-guide.pdf');
+      fd.append('kind', 'expiry');
+      fd.append('partyName', form.party.trim());
+      fd.append('subFolder', form.plateNo.trim());
+      fd.append('fileName', `${fileName()}_${todayYmd()}.pdf`);
+      const res = await fetch(`${API_HOST}/api/documents/save`, { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!data.success) showToast?.(data.message || '안내문 파일을 남기지 못했습니다.', 'warning');
+    } catch {
+      showToast?.('안내문 파일을 남기지 못했습니다. 인쇄는 그대로 진행됩니다.', 'warning');
+    }
+  };
+  const copyText = async () => {
+    try {
+      await navigator.clipboard.writeText(takeoverGuideText(form, ACCOUNT));
+      showToast?.('메일·문자에 붙여 넣을 안내 문구를 복사했습니다.', 'success');
+    } catch {
+      showToast?.('복사하지 못했습니다. 브라우저가 클립보드를 막았는지 확인해 주세요.', 'error');
+    }
+  };
+
+  const btn = (bg, color = '#fff') => ({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem', background: bg, color, border: bg === '#fff' ? '1px solid var(--border-color)' : 'none', borderRadius: '6px', padding: '0.5rem 0.8rem', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' });
+  const input = { width: '100%', padding: '0.45rem 0.55rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.88rem', boxSizing: 'border-box' };
+  const card = { background: '#fff', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.9rem 1.2rem' };
+  const label = { fontWeight: 700, marginBottom: '0.2rem', fontSize: '0.88rem' };
+  const group = { fontWeight: 800, color: 'var(--primary)', marginTop: '0.3rem' };
+
+  const fieldGroups = [
+    ['인수 차량', [
+      ['party', '임차인명', 'text'], ['plateNo', '차량번호', 'text'], ['carModel', '차종', 'text'], ['endDate', '계약 종료일', 'date']
+    ]],
+    ['납부 금액', [
+      ['lastRound', '마지막 회차', 'text', '예: 36'], ['lastRent', '마지막 렌트료(원)', 'text'],
+      ['fines', '미납 통행료·과태료(원)', 'text', '없으면 비워 둠'], ['takeoverPrice', '인수가(원)', 'text'],
+      ['deposit', '보증금 상계(원)', 'text', '인수가에서 뺄 보증금. 없으면 비워 둠']
+    ]],
+    ['일정', [
+      ['payDue', '납부 기한', 'date'], ['cmsSkip', 'CMS 출금 중지일', 'date', '합계를 받으면 출금하지 않을 날'],
+      ['docsDue', '서류 회신 기한', 'date'], ['registerDate', '이전 등록일', 'date']
+    ]],
+    ['보내는 사람', [
+      ['manager', '담당자', 'text'], ['sendTo', '서류 보내실 곳', 'text'], ['issueDate', '발행일', 'date']
+    ]]
+  ];
+  const { total } = takeoverAmounts(form);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <style>{PRINT_CSS}</style>
+
+      <div className="no-print" style={card}>
+        <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.6, marginBottom: '0.6rem' }}>
+          만기에 차를 인수하는 고객에게 보내는 <b>차량 인수 절차 안내</b>와 직원용 <b>인수 체크리스트</b>입니다.
+          계약을 찾으면 고객·차량·종료일·인수가·보증금·월 렌트료가 채워집니다. 안내문은 <b>[인쇄·PDF]</b>나 <b>[메일·문자용 문구 복사]</b>로 보내고, 메일은 나가지 않습니다.
+        </div>
+        <form onSubmit={search} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="계약자(법인·고객) 이름 · 계약번호 · 차량번호" style={{ ...input, width: '320px', maxWidth: '100%' }} />
+          <button type="submit" style={btn('var(--primary)')}><Search size={14} /> 찾기</button>
+          {found && <button type="button" onClick={() => { setFound(null); setQuery(''); }} style={btn('#fff', 'var(--text-muted)')}>닫기</button>}
+        </form>
+        {found && (
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem', marginTop: '0.7rem' }}>
+            <tbody>
+              {found.length === 0 && <tr><td style={{ padding: '0.8rem', color: 'var(--text-muted)' }}>찾은 계약이 없습니다.</td></tr>}
+              {found.map((f) => (
+                <tr key={f.contractId} style={{ borderTop: '1px solid var(--border-color)' }}>
+                  <td style={{ padding: '0.5rem' }}><b>{f.partyName}</b> <span style={{ color: 'var(--text-muted)' }}>{f.contractNo} · {f.contractStatus}</span></td>
+                  <td style={{ padding: '0.5rem' }}>{(f.vehicles || []).map((v) => `${v.plateNo || '(번호 없음)'} ${v.carModel}`).join(', ') || '-'}</td>
+                  <td style={{ padding: '0.5rem', textAlign: 'right' }}>
+                    <button type="button" onClick={() => openOne(f.contractId)} style={btn('var(--primary)')}><FileText size={14} /> 열기</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <div className="no-print" style={{ ...card, width: '340px', maxWidth: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.88rem' }}>
+          {contract && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div>
+                <div style={{ fontWeight: 800 }}>{contract.party?.name}</div>
+                <div style={{ color: 'var(--text-muted)' }}>{contract.contractNo}</div>
+              </div>
+              <button type="button" onClick={() => { setContract(null); setForm(EMPTY); setChecked({}); }} aria-label="닫기" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><X size={18} /></button>
+            </div>
+          )}
+          {contract?.docs?.length > 1 && (
+            <label>
+              <div style={label}>차량</div>
+              <select value={form.plateNo} onChange={(e) => pickCar(contract, contract.docs.find((d) => d.plateNo === e.target.value))} style={input}>
+                {contract.docs.map((d) => <option key={d.vehicleId} value={d.plateNo}>{d.plateNo || '(번호 없음)'} · {d.carModel}</option>)}
+              </select>
+            </label>
+          )}
+
+          {fieldGroups.map(([name, fields]) => (
+            <div key={name} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <div style={group}>{name}</div>
+              {fields.map(([k, title, type, ph]) => (
+                <label key={k}>
+                  <div style={label}>{title}</div>
+                  <input type={type} value={form[k] || ''} placeholder={ph} onChange={set(k)} style={input} />
+                </label>
+              ))}
+              {name === '납부 금액' && <div style={{ fontWeight: 800 }}>합계 {won(total)}</div>}
+            </div>
+          ))}
+
+          <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+            <input type="checkbox" checked={!!form.personal} onChange={set('personal')} /> 개인 고객 (날인 문구를 "인감"으로)
+          </label>
+
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.2rem' }}>
+              <span style={{ fontWeight: 700 }}>요청 서류</span>
+              {typeof form.docs === 'string' && (
+                <button type="button" onClick={() => setForm((f) => ({ ...f, docs: null }))} style={{ border: 'none', background: 'none', color: '#2563eb', cursor: 'pointer', fontWeight: 700, padding: 0 }}>기본 목록으로</button>
+              )}
+            </div>
+            <textarea
+              value={typeof form.docs === 'string' ? form.docs : DEFAULT_TAKEOVER_DOCS.join('\n')}
+              onChange={(e) => setForm((f) => ({ ...f, docs: e.target.value }))}
+              rows={8}
+              style={{ ...input, resize: 'vertical', lineHeight: 1.5, fontFamily: 'inherit' }}
+            />
+            <div style={{ color: '#4b5563', marginTop: '0.2rem' }}>한 줄이 한 항목입니다. 기본 목록은 법인 기준입니다.{form.personal ? ' 개인 고객이면 서류를 맞게 고쳐 주세요.' : ''}</div>
+          </div>
+
+          <button type="button" onClick={print} style={btn('var(--primary)')}><Printer size={14} /> 안내문 인쇄·PDF</button>
+          <button type="button" onClick={copyText} style={btn('#fff', 'var(--text-main)')}><Copy size={14} /> 메일·문자용 문구 복사</button>
+        </div>
+
+        <div className="takeover-guide-preview" style={{ flex: 1, minWidth: '300px', background: '#e5e7eb', borderRadius: '8px', padding: '0.8rem', overflowX: 'auto' }}>
+          <TakeoverGuideSheet form={form} innerRef={sheetRef} />
+        </div>
+      </div>
+
+      <div className="no-print" style={card}>
+        <div style={{ fontWeight: 800, fontSize: '1rem', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <CheckSquare size={18} /> 직원 인수 체크리스트 <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontSize: '0.85rem' }}>(화면에만 보이고 안내문에는 들어가지 않습니다)</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
+          {TAKEOVER_CHECKLIST.map((g) => (
+            <div key={g.title}>
+              <div style={{ fontWeight: 800, marginBottom: '0.4rem', color: 'var(--primary)' }}>{g.title}</div>
+              {g.items.map((t) => {
+                const key = `${g.title}|${t}`;
+                return (
+                  <label key={key} style={{ display: 'flex', gap: '0.45rem', alignItems: 'flex-start', marginBottom: '0.4rem', fontSize: '0.9rem', lineHeight: 1.5, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={!!checked[key]} onChange={() => setChecked((c) => ({ ...c, [key]: !c[key] }))} style={{ marginTop: '0.25rem' }} />
+                    <span style={{ textDecoration: checked[key] ? 'line-through' : 'none', color: checked[key] ? 'var(--text-muted)' : 'inherit' }}>{t}</span>
+                  </label>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

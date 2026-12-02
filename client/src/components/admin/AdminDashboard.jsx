@@ -26,6 +26,7 @@ import FineNoticeView from './FineNoticeView.jsx';
 import ContractFactView from './ContractFactView.jsx';
 import ContractEndView from './ContractEndView.jsx';
 import ReturnGuideView from './ReturnGuideView.jsx';
+import TakeoverGuideView from './TakeoverGuideView.jsx';
 import ShortTermBillingView from './ShortTermBillingView.jsx';
 import LedgerView from './LedgerView.jsx';
 import ShortTermRatesView from './ShortTermRatesView.jsx';
@@ -65,7 +66,7 @@ function AdminDashboard({ showToast, currentUser, onLogout, onUpdateUser }) {
   const getTabFromHash = () => {
     const hash = window.location.hash.replace('#/', '');
     // 메뉴를 새로 추가하면 여기에도 넣어야 한다. 빠지면 주소는 바뀌는데 화면은 대시보드로 되돌아간다.
-    const validTabs = ['dashboard', 'customers', 'inquiries', 'companies', 'quote-input', 'contract-register', 'contract-docs', 'delivery-prep', 'release-report', 'deposit-notice', 'vehicles', 'vehicle-service', 'calendar', 'users', 'billing', 'unpaid-customers', 'short-term-billing', 'contract-facts', 'contract-ends', 'return-guide', 'early-settlement', 'invoice-archive', 'fine-notices', 'ledgers', 'handbook', 'storage-settings', 'maintenance-rates', 'company-funding', 'company-book', 'vehicle-depreciation', 'short-term-rates', 'fleet-filings', 'mypage'];
+    const validTabs = ['dashboard', 'customers', 'inquiries', 'companies', 'quote-input', 'contract-register', 'contract-docs', 'delivery-prep', 'release-report', 'deposit-notice', 'vehicles', 'vehicle-service', 'calendar', 'users', 'billing', 'unpaid-customers', 'short-term-billing', 'contract-facts', 'contract-ends', 'return-guide', 'takeover-guide', 'early-settlement', 'invoice-archive', 'fine-notices', 'ledgers', 'handbook', 'storage-settings', 'maintenance-rates', 'company-funding', 'company-book', 'vehicle-depreciation', 'short-term-rates', 'fleet-filings', 'mypage'];
     return validTabs.includes(hash) ? hash : 'dashboard';
   };
 
@@ -167,6 +168,8 @@ function AdminDashboard({ showToast, currentUser, onLogout, onUpdateUser }) {
       { id: 'contract-ends', name: '계약종료 확인서', icon: <ScrollText size={ICON_SIZE} /> },
       // 만기 반납 전에 고객에게 보내는 안내문과 직원 체크리스트(대표님 2026-11-10)
       { id: 'return-guide', name: '반납 시 안내사항', icon: <ClipboardList size={ICON_SIZE} /> },
+      // 만기 인수 고객에게 보내는 인수 절차 안내와 직원 체크리스트(대표님 2026-12-02, 청담건설 인수 안내를 본뜸)
+      { id: 'takeover-guide', name: '인수 시 안내사항', icon: <ClipboardList size={ICON_SIZE} /> },
       // 차를 돌려받은 뒤 납부·미납 렌트료와 위약금 등을 모두 계산한 정산서. 중도해지 절차 안내도 여기에 들어간다(대표님 2026-11-04)
       { id: 'early-settlement', name: '중도해지 정산서', icon: <ScrollText size={ICON_SIZE} /> },
       { id: 'invoice-archive', name: '청구서 보관함', icon: <Archive size={ICON_SIZE} /> },
@@ -564,6 +567,7 @@ function AdminDashboard({ showToast, currentUser, onLogout, onUpdateUser }) {
               {activeTab === 'contract-facts' && '계약사실 증명원'}
               {activeTab === 'contract-ends' && '계약종료 확인서'}
               {activeTab === 'return-guide' && '반납 시 안내사항'}
+              {activeTab === 'takeover-guide' && '인수 시 안내사항'}
               {activeTab === 'early-settlement' && '중도해지 정산서'}
               {activeTab === 'short-term-billing' && '단기렌트 월 청구'}
               {activeTab === 'invoice-archive' && '청구서 보관함'}
@@ -600,6 +604,7 @@ function AdminDashboard({ showToast, currentUser, onLogout, onUpdateUser }) {
               {activeTab === 'contract-facts' && '차량번호·차대번호가 든 계약사실 증명원과 상환스케쥴표를 만들어 계약서 폴더에 저장하거나 고객 메일로 보냅니다.'}
               {activeTab === 'contract-ends' && '중도해지 · 만기 후 인수 · 만기 후 반납으로 정산이 끝난 고객에게 보낼 계약종료 확인서를 만들어 계약서 폴더에 저장합니다.'}
               {activeTab === 'return-guide' && '만기 반납을 앞둔 고객에게 보낼 반납 안내문을 만들고, 반납 전·당일·후에 직원이 확인할 것을 체크합니다.'}
+              {activeTab === 'takeover-guide' && '만기에 차를 인수하는 고객에게 보낼 인수 절차 안내문(납부 금액·요청 서류)을 만들고, 입금부터 이전 등록까지 직원이 확인할 것을 체크합니다.'}
               {activeTab === 'early-settlement' && '납부·미납 렌트료, 위약금, 초과운행, 수리비, 보증금·선수금을 모두 계산해 최종 정산금이 나오는 정산서를 만듭니다. 중도해지 절차 안내도 함께 들어갑니다.'}
               {activeTab === 'invoice-archive' && '계약별로 1회차부터 모든 청구서를 보고, 과태료·자부담금을 더해 PDF로 만듭니다.'}
               {activeTab === 'fine-notices' && '범칙금·과태료·미납통행료 고지서를 모아 보고, 기한 안에 고객이 냈는지 확인해 청구 여부를 정합니다.'}
@@ -741,6 +746,9 @@ function AdminDashboard({ showToast, currentUser, onLogout, onUpdateUser }) {
           )}
           {activeTab === 'return-guide' && isFinanceTeam && (
             <ReturnGuideView showToast={showToast} />
+          )}
+          {activeTab === 'takeover-guide' && isFinanceTeam && (
+            <TakeoverGuideView showToast={showToast} />
           )}
           {activeTab === 'early-settlement' && isFinanceTeam && (
             <ContractEndView key="settlement" mode="settlement" showToast={showToast} currentUser={currentUser} />

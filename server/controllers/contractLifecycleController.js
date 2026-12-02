@@ -215,13 +215,7 @@ export const buildExtensionValues = async (prev, body) => {
   for (const key of ['contractNo', 'termMonths', 'carPrice', 'deposit', 'advancePayment', 'takeoverPrice', 'monthlyFee']) sources[key] = 'quote';
   if (body.annualMileage) sources.annualMileage = 'quote';
   if (body.maintenance !== undefined) sources.maintenance = 'quote';
-  // 차량 결제일은 '5', '5일', '말일'처럼 적혀 있다
-  const payText = String(cars[0]?.monthlyPaymentDay || '');
-  const payDay = /말/.test(payText) ? 31 : parseInt(payText, 10) || 0;
-  if (!values.payDay && payDay) {
-    values.payDay = payDay >= 28 ? '말일' : String(payDay);
-    sources.payDay = 'vehicle';
-  }
+  // 대여료 결제일은 기본 '선택 안 함'. 직원이 체크 항목에서 고른다(대표님 2026-12-02)
 
   const endDay = new Date(startDate);
   endDay.setMonth(endDay.getMonth() + termMonths);

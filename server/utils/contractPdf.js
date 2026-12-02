@@ -138,7 +138,15 @@ export const buildContractPdf = async ({ template, base, values, documentDate, n
   const personalParty = !String(merged.corpRegNo ?? '').trim() && !/^\d{3}-?\d{2}-?\d{5}$/.test(String(merged.bizNo ?? '').trim());
   if (personalParty && merged.partyName) merged.partyName = stripHonorific(merged.partyName);
   if (personalParty && merged.bizNo) merged.bizNo = maskResidentNo(merged.bizNo) || merged.bizNo;
+  // 정비 미포함이면 타이어 본수도 '미가입'(대표님 2026-12-02). 예전 계약서의 '미제공'·'standard' 등도 같이 고친다
+  if (String(merged.maintenance ?? '').trim() === '미가입') merged.tire = '미가입';
   const { resolve, sheetCells } = makeResolver(template, merged, documentDate);
+  const fieldKeyOf = Object.fromEntries((template.fields || []).map((f) => [f.cell, f.key]));
+  // 엑셀 양식의 옵션 칸은 6pt 보통 글씨라 주위 칸(8pt 굵게)보다 작아 보였다. 위 칸(외장 색상)과 같은 크기·굵기로 찍는다(대표님 2026-12-02)
+  const optionsLook = (() => {
+    const color = (base.map.fields || []).find((f) => { const b = sheetCells[f.sheet]?.[f.a]?.bind; return b?.sheet === '법인정보' && fieldKeyOf[b.cell] === 'exteriorColor'; });
+    return color ? { size: color.size, s: sheetCells[color.sheet][color.a].s } : null;
+  })();
   const styles = template.styles || [];
 
   const drawField = (f, cell, text) => {
@@ -168,6 +176,10 @@ export const buildContractPdf = async ({ template, base, values, documentDate, n
   for (const f of base.map.fields || []) {
     const cell = sheetCells[f.sheet]?.[f.a];
     if (!cell?.bind) continue;
+    if (optionsLook && cell.bind.sheet === '법인정보' && fieldKeyOf[cell.bind.cell] === 'options') {
+      drawField({ ...f, size: optionsLook.size }, { ...cell, s: optionsLook.s }, formatLikeExcel(String(resolve(cell.bind) ?? '').replace(/\s+/g, ' ').trim(), cell.z));
+      continue;
+    }
     drawField(f, cell, formatLikeExcel(String(resolve(cell.bind) ?? '').replace(/\s+/g, ' ').trim(), cell.z));
   }
 

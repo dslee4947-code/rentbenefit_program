@@ -139,12 +139,13 @@ export const buildContractValues = (contract) => {
   // '미가입'(정비 미포함)·'가입'·'포함'은 계약서에 그대로 찍히면 견적서와 달라 '5회/년'으로 읽는다(2026-11-27)
   const emergencyRaw = maint.emergencyService || ins.emergencyCall || vins.emergencyService;
   set('emergencyService', ['포함', '가입', '미가입', '-'].includes(String(emergencyRaw || '').trim()) ? '5회/년' : emergencyRaw, 'contract');
+  // 정비 미포함이면 타이어 본수도 '미가입'(대표님 2026-12-02)
+  if (values.maintenance === '미가입') set('tire', '미가입', 'contract');
   set('tire', maint.tireType || vehicle?.maintenance?.tireType, 'contract');
 
-  // 계약서 체크 칸(양식 입력 칸 밖). 결제일은 계약의 렌트료 결제일, 운전자 범위는 법인/개인 구분에서.
+  // 계약서 체크 칸(양식 입력 칸 밖). 운전자 범위는 법인/개인 구분에서.
   // 블랙박스 장착 여부는 계약 자료에 없어 비워 두고 직원이 고른다.
-  const billingDay = Number(pricing.billingDay) || 0;
-  set('payDay', billingDay ? (billingDay >= 28 ? '말일' : String(billingDay)) : '', 'contract');
+  // 대여료 결제일은 기본 '선택 안 함'. 직원이 체크 항목에서 고른다(대표님 2026-12-02)
   set('driverScope', isCompany ? '법인' : '개인', 'contract');
   // 법인 계약은 대표 개인 보증을 종이 연대보증서로 받으므로 공동임차인 칸에 '별첨 연대보증서로 갈음'을 찍고
   // 계약서 맨 뒤에 연대보증서를 붙인다(2026-11-27). 계약이 '개인'으로 저장됐어도 법인등록번호가 있거나

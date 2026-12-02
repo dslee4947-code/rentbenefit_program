@@ -65,7 +65,7 @@ export const buildDeliveryDocs = async (contractId) => {
   const vehicles = await Vehicle.find(contract.vehicles?.length ? { _id: { $in: contract.vehicles } } : { contract: contract._id })
     .sort({ code: 1 })
     .lean();
-  const schedule = await BillingSchedule.findOne({ contract: contract._id }).select('billingEmail rounds.no rounds.dueDate rounds.monthlyRent rounds.status rounds.sentTo rounds.autoSend.to').lean();
+  const schedule = await BillingSchedule.findOne({ contract: contract._id }).select('billingEmail rounds.no rounds.dueDate rounds.monthlyRent rounds.status rounds.paidAt rounds.paidAmount rounds.sentTo rounds.autoSend.to').lean();
   const rounds = [...(schedule?.rounds || [])].sort((a, b) => a.no - b.no);
 
   const company = contract.companyId || null;
@@ -194,6 +194,8 @@ export const buildDeliveryDocs = async (contractId) => {
     endReason: contract.endReason || '',
     actualEndDate: kstYmd(contract.actualEndDate),
     unpaidRounds: rounds.filter((r) => ['청구됨', '미납'].includes(r.status) && kstYmd(r.dueDate) <= today).map((r) => r.no),
+    // 회차별 상태(자금팀 > 인수 시 안내사항에서 마지막 회차 입금 여부·미납 회차를 보여 준다). 계약 전체 금액이다
+    rounds: rounds.map((r) => ({ no: r.no, dueDate: kstYmd(r.dueDate), status: r.status || '예정', amount: Number(r.monthlyRent) || 0, paidAt: kstYmd(r.paidAt), paidAmount: Number(r.paidAmount) || 0 })),
     // 종료 서류를 보낼 곳. 청구서를 보내는 메일과 같은 순서로 찾는다
     mailTo: recipientOf(schedule, company, customer) || to
   };

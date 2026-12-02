@@ -41,6 +41,7 @@ export const SEND_TO = '서울시 서초구 양재대로 11길 36 서울오토�
  */
 export const takeoverAmounts = (form) => {
   const rows = [
+    [`미납 렌트료${form.unpaidRounds ? ` (${form.unpaidRounds}회차)` : ''}`, toNum(form.unpaidRent)],
     [`마지막 렌트료${form.lastRound ? ` (${form.lastRound}회차)` : ''}`, toNum(form.lastRent)],
     ['미납 통행료·과태료', toNum(form.fines)],
     ['인수가', toNum(form.takeoverPrice)],
@@ -62,6 +63,22 @@ const payStep = (form) => {
   const offset = rows.some(([, v]) => v < 0) ? ' − 보증금 상계' : '';
   if (total <= 0) return '아래 납부 금액 확인 (추가로 입금하실 금액은 없습니다)';
   return `${pay ? `${pay}까지 ` : ''}아래 납부 금액 합계 ${won(total)} 입금${items.length ? ` (${items.join(' + ')}${offset})` : ''}`;
+};
+
+/**
+ * 청구 회차표로 본 렌트료 상태(인수 안내를 쓰기 전에 확인할 것).
+ * rounds는 계약 전체 회차(서버 ending.rounds), schedule은 이 차의 회차별 금액(차가 여러 대면 월 렌트료 비율로 나눈 값)이다.
+ * @returns {{ last: object|null, lastPaid: boolean, lastAmount: number, unpaid: Array<{no:number, dueDate:string, status:string, amount:number}> }}
+ */
+export const rentStatusOf = (rounds = [], schedule = [], today = '') => {
+  const amountOf = (r) => schedule.find((s) => s.no === r.no)?.amount ?? r.amount;
+  const sorted = [...rounds].sort((a, b) => a.no - b.no);
+  const last = sorted[sorted.length - 1] || null;
+  // 결제일이 지났는데 입금되지 않은 회차(마지막 회차는 따로 본다)
+  const unpaid = sorted
+    .filter((r) => r !== last && ['청구됨', '미납'].includes(r.status) && (!today || r.dueDate <= today))
+    .map((r) => ({ ...r, amount: amountOf(r) }));
+  return { last, lastPaid: last?.status === '입금완료', lastAmount: last ? amountOf(last) : 0, unpaid };
 };
 
 /** 진행 순서. 날짜를 비워 두면 그 부분은 빼고 적는다 */

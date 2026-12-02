@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Search, Printer, Copy, FileText, X, CheckSquare, Mail } from 'lucide-react';
 import { korDate, PAGE_W, LINE, NAVY, NOTE_BG, RED, labelCell, moneyCell, tableStyle, won } from '../../utils/endDocStyle.js';
 import {
-  DEFAULT_TAKEOVER_DOCS, SEND_TO, TAKEOVER_CHECKLIST, TRANSFER_FORM_NOTE, takeoverAmounts, takeoverDocLines, takeoverGuideText, takeoverNotes, takeoverSteps, transferFormItems
+  DEFAULT_TAKEOVER_DOCS, SEND_TO, TAKEOVER_CHECKLIST, TRANSFER_FORM_NOTE, rentStatusOf, takeoverAmounts, takeoverDocLines, takeoverGuideText, takeoverNotes, takeoverSteps, transferFormItems
 } from '../../utils/takeoverGuide.js';
 import { printFitted, makeFittedPdf } from '../../utils/printFit.js';
 import { A4Page, Band, DocHead, PairTable } from './EndDocParts.jsx';
@@ -23,7 +23,7 @@ const ACCOUNT = DEPOSIT_ACCOUNT;
 
 const EMPTY = {
   party: '', plateNo: '', carModel: '', endDate: '', personal: false,
-  lastRound: '', lastRent: '', fines: '', takeoverPrice: '', deposit: '',
+  unpaidRounds: '', unpaidRent: '', lastRound: '', lastRent: '', fines: '', takeoverPrice: '', deposit: '',
   payDue: '', cmsSkip: '', docsDue: '', registerDate: '',
   manager: '이두식 팀장', sendTo: SEND_TO, issueDate: todayYmd(), docs: null
 };
@@ -116,6 +116,9 @@ export default function TakeoverGuideView({ showToast }) {
 
   const pickCar = (d, car) => {
     setChecked({});
+    // 마지막 회차가 이미 입금완료면 마지막 렌트료를 넣지 않는다(이미 낸 고객이 또 내야 하는지 묻지 않게)
+    const rs = rentStatusOf(d.ending?.rounds, car?.schedule, todayYmd());
+    const lastRent = rs.last ? (rs.lastPaid ? '' : String(rs.lastAmount || car?.monthlyFee || '')) : (car?.monthlyFee ? String(car.monthlyFee) : '');
     setForm((f) => ({
       ...EMPTY,
       manager: f.manager,
@@ -126,7 +129,8 @@ export default function TakeoverGuideView({ showToast }) {
       plateNo: car?.plateNo || '',
       carModel: car?.carModel || '',
       endDate: car?.endDate || '',
-      lastRent: car?.monthlyFee ? String(car.monthlyFee) : '',
+      lastRound: rs.last ? String(rs.last.no) : '',
+      lastRent,
       takeoverPrice: car?.takeoverPrice ? String(car.takeoverPrice) : '',
       deposit: car?.deposit ? String(car.deposit) : ''
     }));
@@ -223,6 +227,7 @@ export default function TakeoverGuideView({ showToast }) {
       ['party', '임차인명', 'text'], ['plateNo', '차량번호', 'text'], ['carModel', '차종', 'text'], ['endDate', '계약 종료일', 'date']
     ]],
     ['납부 금액', [
+      ['unpaidRounds', '미납 렌트료 회차', 'text', '예: 34·35. 없으면 비워 둠'], ['unpaidRent', '미납 렌트료(원)', 'text', '없으면 비워 둠'],
       ['lastRound', '마지막 회차', 'text', '예: 36'], ['lastRent', '마지막 렌트료(원)', 'text'],
       ['fines', '미납 통행료·과태료(원)', 'text', '없으면 비워 둠'], ['takeoverPrice', '인수가(원)', 'text'],
       ['deposit', '보증금 상계(원)', 'text', '인수가에서 뺄 보증금. 없으면 비워 둠']
@@ -236,6 +241,12 @@ export default function TakeoverGuideView({ showToast }) {
     ]]
   ];
   const { total } = takeoverAmounts(form);
+  // 고른 차의 렌트료 상태(청구 회차표 기준)
+  const curCar = contract?.docs?.find((x) => x.plateNo === form.plateNo) || contract?.docs?.[0];
+  const rent = contract ? rentStatusOf(contract.ending?.rounds, curCar?.schedule, todayYmd()) : null;
+  const unpaidSum = rent ? rent.unpaid.reduce((s, r) => s + r.amount, 0) : 0;
+  const putUnpaid = () => setForm((f) => ({ ...f, unpaidRounds: rent.unpaid.map((r) => r.no).join('·'), unpaidRent: String(unpaidSum) }));
+  const statusColor = (st) => (st === '입금완료' ? '#059669' : st === '미납' ? '#dc2626' : st === '청구됨' ? '#d97706' : '#4b5563');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -292,6 +303,28 @@ export default function TakeoverGuideView({ showToast }) {
           {fieldGroups.map(([name, fields]) => (
             <div key={name} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               <div style={group}>{name}</div>
+              {name === '납부 금액' && rent && (
+                <div style={{ background: '#f9fafb', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '0.5rem 0.6rem', lineHeight: 1.6 }}>
+                  <div style={{ fontWeight: 700, marginBottom: '0.2rem' }}>렌트료 입금 상태 (청구 회차표)</div>
+                  {!rent.last && <div style={{ color: 'var(--text-muted)' }}>청구 회차표가 없어 확인하지 못했습니다. 청구 화면에서 확인해 주세요.</div>}
+                  {rent.last && (
+                    <div>
+                      마지막 {rent.last.no}회차 · 결제일 {rent.last.dueDate} · {won(rent.lastAmount)} ·{' '}
+                      <b style={{ color: statusColor(rent.last.status) }}>{rent.last.status}</b>
+                      {rent.lastPaid && rent.last.paidAt && <span style={{ color: 'var(--text-muted)' }}> ({rent.last.paidAt} 입금)</span>}
+                      {rent.lastPaid && <div style={{ color: '#059669' }}>이미 입금되어 마지막 렌트료는 납부 금액에서 뺐습니다.</div>}
+                    </div>
+                  )}
+                  {rent.unpaid.length > 0 ? (
+                    <div style={{ color: '#dc2626', marginTop: '0.2rem' }}>
+                      ⚠ 결제일이 지났는데 입금되지 않은 회차: {rent.unpaid.map((r) => `${r.no}회차(${r.status})`).join(', ')} · 합계 {won(unpaidSum)}
+                      <div>
+                        <button type="button" onClick={putUnpaid} style={{ marginTop: '0.25rem', border: '1px solid #dc2626', background: '#fff', color: '#dc2626', borderRadius: '5px', padding: '0.2rem 0.5rem', fontWeight: 700, cursor: 'pointer' }}>미납 렌트료로 넣기</button>
+                      </div>
+                    </div>
+                  ) : rent.last && <div style={{ color: '#059669' }}>그 전 회차 미납 없음</div>}
+                </div>
+              )}
               {fields.map(([k, title, type, ph]) => (
                 <label key={k}>
                   <div style={label}>{title}</div>

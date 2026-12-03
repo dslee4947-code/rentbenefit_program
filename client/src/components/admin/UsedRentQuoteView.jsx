@@ -6,7 +6,7 @@ import MoneyInput from './MoneyInput.jsx';
 import ContractExtendDialog from './ContractExtendDialog.jsx';
 import ContractCloseDialog from './ContractCloseDialog.jsx';
 import MaturityCompareSheet from './MaturityCompareSheet.jsx';
-import { compareMaturity, maturityTable, SUCCESSION_FEE } from '../../../../shared/maturityCompare.js';
+import { compareMaturity, maturityTable, SUCCESSION_FEE, withLedgerPayments } from '../../../../shared/maturityCompare.js';
 import { calculateUsedQuoteOption, compareUsedQuoteMaintenance, vehicleAgeLimit, monthsLabel, USED_QUOTE_DEFAULTS } from '../../../../shared/usedQuoteCalc.js';
 
 const API_HOST = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : `http://${window.location.hostname}:5000`);
@@ -226,7 +226,8 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
     try {
       const res = await fetch(`${API_HOST}/api/billing-schedules/contract/${contractId}`, { cache: 'no-store' });
       const data = await res.json();
-      setSchedule({ contractId, rounds: data.schedule?.rounds || [], carCount: (data.vehicles || []).length, error: data.success ? '' : (data.message || '회차표를 읽지 못했습니다.') });
+      // 회차표에 입금 표시가 아직 없어도 갑지에 그 회차 렌트료 입금이 있으면 낸 것으로 본다(대표님 2026-12-03)
+      setSchedule({ contractId, rounds: withLedgerPayments(data.schedule?.rounds || [], data.ledgerPaid), carCount: (data.vehicles || []).length, error: data.success ? '' : (data.message || '회차표를 읽지 못했습니다.') });
     } catch {
       setSchedule({ contractId, rounds: [], carCount: 0, error: '회차표를 읽지 못했습니다.' });
     }

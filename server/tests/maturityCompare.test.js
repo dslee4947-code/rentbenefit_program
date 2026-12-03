@@ -107,3 +107,19 @@ test('연장 안 인수가에 "자율 반납"을 적으면 비교표 인수가 �
   assert.equal(row.cells[0], '자율 반납');
   assert.equal(row.notes[0], '연장 만기 때');
 });
+
+test('갑지에 렌트료 입금이 있으면 회차표가 청구됨이어도 잔여 렌트료에서 뺀다', async () => {
+  const { withLedgerPayments } = await import('../../shared/maturityCompare.js');
+  const rounds = [
+    { no: 59, dueDate: '2026-11-25', status: '청구됨', total: 3980150, paidAmount: 0 },
+    { no: 60, dueDate: '2026-12-25', status: '예정', total: 3892150, paidAmount: 0 }
+  ];
+  const fixed = withLedgerPayments(rounds, [{ no: 59, amount: 3979875, date: '2026-11-30' }]);
+  assert.equal(fixed[0].status, '입금완료');
+  assert.equal(fixed[0].ledgerPaid, true);
+  assert.deepEqual(remainingRoundsOf(fixed).map((r) => r.no), [60]);
+  // 일부만 들어왔으면 남은 금액만
+  const part = withLedgerPayments(rounds, [{ no: 59, amount: 1000000 }]);
+  assert.equal(part[0].status, '청구됨');
+  assert.equal(remainingRoundsOf(part)[0].amount, 2980150);
+});

@@ -32,6 +32,28 @@ const addMonthsYmd = (ymd, n) => {
   return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
 };
 
+// 갑지 입금과 청구액 차이를 이만큼까지는 다 들어온 것으로 본다(CMS 수수료 등. 대아하이테크 59회차 275원)
+const LEDGER_TOLERANCE = 1000;
+
+/**
+ * 회차표가 아직 입금완료가 아니어도 갑지(차량 원장)에 그 회차 렌트료 입금이 있으면 들어온 것으로 본다.
+ * 회차표의 입금 표시는 자금팀이 따로 찍어서 늦을 수 있다(대표님 2026-12-03).
+ * @param {object[]} rounds 회차표 회차
+ * @param {{no: number, amount: number, date?: string|Date}[]} ledgerPaid 갑지의 회차별 렌트료 입금
+ * @returns {object[]} 바뀐 회차에는 ledgerPaid: true
+ */
+export const withLedgerPayments = (rounds = [], ledgerPaid = []) => {
+  if (!ledgerPaid || !ledgerPaid.length) return rounds;
+  const byNo = new Map(ledgerPaid.map((p) => [Number(p.no), p]));
+  return rounds.map((r) => {
+    const p = r && r.status !== '입금완료' ? byNo.get(Number(r.no)) : null;
+    if (!p || !(num(p.amount) > num(r.paidAmount))) return r;
+    const own = num(r.total) - num(r.prevUnpaid) + num(r.prevOverpaid);
+    const full = num(p.amount) >= own - LEDGER_TOLERANCE;
+    return { ...r, status: full ? '입금완료' : r.status, paidAmount: num(p.amount), paidAt: r.paidAt || p.date || null, ledgerPaid: true };
+  });
+};
+
 /**
  * 아직 입금 안 된 회차와 그 회차의 남은 금액.
  * 미납을 다음 청구서로 넘기면 다음 회차 합계에 앞 회차 미납(prevUnpaid)이 들어가므로, 그 몫을 빼고 회차마다 제 몫만 센다.

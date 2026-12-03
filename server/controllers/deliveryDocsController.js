@@ -1,4 +1,6 @@
 import VehicleLedger from '../models/VehicleLedger.js';
+import { ledgerRentPaymentsOf } from '../utils/ledgerRentPaid.js';
+import { withLedgerPayments } from '../../shared/maturityCompare.js';
 import { recipientOf } from '../../shared/billingRecipient.js';
 import { ledgerCheckOf } from '../utils/settlementLedgerCheck.js';
 import { lateInterestByRound, ownAmountOf } from '../utils/lateInterestHistory.js';
@@ -65,8 +67,9 @@ export const buildDeliveryDocs = async (contractId) => {
   const vehicles = await Vehicle.find(contract.vehicles?.length ? { _id: { $in: contract.vehicles } } : { contract: contract._id })
     .sort({ code: 1 })
     .lean();
-  const schedule = await BillingSchedule.findOne({ contract: contract._id }).select('billingEmail rounds.no rounds.dueDate rounds.monthlyRent rounds.status rounds.paidAt rounds.paidAmount rounds.sentTo rounds.autoSend.to').lean();
-  const rounds = [...(schedule?.rounds || [])].sort((a, b) => a.no - b.no);
+  const schedule = await BillingSchedule.findOne({ contract: contract._id }).select('billingEmail rounds.no rounds.dueDate rounds.monthlyRent rounds.status rounds.paidAt rounds.paidAmount rounds.total rounds.prevUnpaid rounds.prevOverpaid rounds.sentTo rounds.autoSend.to').lean();
+  // 회차표에 입금 표시가 아직 없어도 갑지에 렌트료 입금이 있으면 들어온 것으로 본다(대표님 2026-12-03)
+  const rounds = withLedgerPayments([...(schedule?.rounds || [])], await ledgerRentPaymentsOf(contract._id)).sort((a, b) => a.no - b.no);
 
   const company = contract.companyId || null;
   const customer = contract.customer || null;

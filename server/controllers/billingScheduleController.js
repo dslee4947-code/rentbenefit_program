@@ -23,6 +23,7 @@ import { recalcRound } from '../utils/roundTotal.js';
 import { noticeKeyOf, findOverdueNotices, upsertNoticeSchedule, collectNotices } from '../utils/fineNoticeScheduleJob.js';
 import { logActivity, ACTIONS } from '../utils/activityLog.js';
 import { vehicleEndOf, lastDayOf } from '../utils/contractTerm.js';
+import { ledgerRentPaymentsOf } from '../utils/ledgerRentPaid.js';
 import { isShortTerm, buildShortTermSchedule, ensureShortTermRounds, shortTermVehicleView, postShortTermPaymentToLedger } from '../utils/shortTermBilling.js';
 import { isSameNotice } from '../utils/noticeIdentity.js';
 import { noteIssuedRevision, needsReissue } from '../utils/issuedRevision.js';
@@ -408,7 +409,9 @@ export const getScheduleByContract = async (req, res) => {
     // 엑셀로 보냈던 청구서 기록(드롭박스에서 읽어 넣은 것). 보관함이 회차 옆에 함께 보여 준다
     const excelInvoices = await ExcelInvoice.find({ schedule: schedule._id }).select('-__v').lean();
     // 계약(연장 여부·이전 계약)도 함께 준다. 보관함 청구서가 연장 1회차 안내를 찍는다
-    res.json({ success: true, schedule, vehicles, excelInvoices, contract });
+    // 갑지(엑셀)에 적힌 회차별 렌트료 입금. 만기 비교표가 회차표에 아직 입금 표시가 없는 회차를 가려낸다(2026-12-03)
+    const ledgerPaid = await ledgerRentPaymentsOf(req.params.contractId);
+    res.json({ success: true, schedule, vehicles, excelInvoices, contract, ledgerPaid });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

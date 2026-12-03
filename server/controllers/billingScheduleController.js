@@ -777,6 +777,20 @@ const markRoundIssued = async ({ schedule, round, partyName, saved, mailResult, 
  * 회차·입금은 계약마다 그대로 따로 관리한다(입금 처리·미납·연체 이자는 회차표 그대로). 합치는 것은 청구서와 메일뿐이다.
  */
 
+/** 계약번호의 본번호. '21110022-1'·'21110022_2' → '21110022' (화면 BulkSendDialog와 같은 규칙) */
+export const baseContractNo = (no) => String(no || '').trim().replace(/[-_]\d{1,2}$/, '');
+
+/**
+ * 합칠 수 있는 묶음 이름. 법인이 있으면 법인, 없으면 같은 고객 + 같은 본번호(대표님 2026-12-03:
+ * '계약번호가 같으면 한번에 묶음으로'). 본번호만 보면 다른 회사 계약(대경 21110022 · 동천 21110022_1)이 섞이므로 고객도 본다.
+ */
+export const combineGroupOf = (schedule) => {
+  if (schedule.company?._id) return `co:${schedule.company._id}`;
+  const cust = schedule.customer?._id || schedule.customer;
+  const base = baseContractNo(schedule.contract?.contractNo);
+  return cust && base ? `cu:${cust}:${base}` : '';
+};
+
 const loadCombinedItems = async (items) => {
   if (!Array.isArray(items) || items.length < 2) return { error: '합칠 청구서를 2건 이상 골라 주세요.' };
   const loaded = [];
@@ -789,8 +803,9 @@ const loadCombinedItems = async (items) => {
     if (!schedule || !round) return { error: '회차를 찾지 못했습니다. 새로고침 후 다시 해 주세요.' };
     loaded.push({ schedule, round });
   }
-  const companyIds = new Set(loaded.map((x) => String(x.schedule.company?._id || '')));
-  if (companyIds.has('') || companyIds.size !== 1) return { error: '같은 법인의 계약만 합칠 수 있습니다. 법인이 연결되지 않은 계약은 계약 정보에서 법인을 먼저 연결해 주세요.' };
+  if (new Set(loaded.map((x) => combineGroupOf(x.schedule))).size !== 1 || !combineGroupOf(loaded[0].schedule)) {
+    return { error: '같은 법인의 계약, 또는 같은 고객의 본번호가 같은 계약(21110022-1·21110022-2처럼)만 합칠 수 있습니다.' };
+  }
   if (new Set(loaded.map((x) => formatYmd(x.round.dueDate))).size !== 1) return { error: '출금일이 같은 청구서만 합칠 수 있습니다.' };
   if (new Set(loaded.map((x) => String(x.schedule._id))).size !== loaded.length) return { error: '같은 계약의 회차가 두 번 들어 있습니다.' };
   return { loaded };

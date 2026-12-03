@@ -13,8 +13,16 @@ const won = (n) => `${Number(n || 0).toLocaleString()}원`;
 const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
 const nameOf = (it) => it.company?.name || it.customer?.name || it.contract?.contractNo || '';
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
-// 합산 청구서로 묶는 열쇠: 같은 법인 + 같은 출금일(대표님 2026-12-03). 법인이 없는 계약(개인)은 묶지 않는다
-const groupKeyOf = (it) => (it.company?._id ? `${it.company._id}|${String(it.round.dueDate || '').slice(0, 10)}` : '');
+// 합산 청구서로 묶는 열쇠(대표님 2026-12-03): 같은 출금일 + 같은 법인.
+// 법인이 없으면 같은 고객의 본번호가 같은 계약(21110022-1·21110022-2). 서버 combineGroupOf와 같은 규칙이다
+const baseNo = (no) => String(no || '').trim().replace(/[-_]\d{1,2}$/, '');
+const groupKeyOf = (it) => {
+  const due = String(it.round.dueDate || '').slice(0, 10);
+  if (it.company?._id) return `co:${it.company._id}|${due}`;
+  const cust = it.customer?._id || it.customer;
+  const base = baseNo(it.contract?.contractNo);
+  return cust && base ? `cu:${cust}:${base}|${due}` : '';
+};
 
 /**
  * 출금일 하나의 청구서를 한 번에 보낸다(청구 대상 → 출금일 줄의 [보내기], 대표님 2026-10-30).

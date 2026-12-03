@@ -674,22 +674,31 @@ const TRANSFER_FORM_PATH = fileURLToPath(new URL('../assets/takeover-transfer-fo
 export const TRANSFER_FORM_NAME = '자동차양도증명서(작성할 곳 V 표시).pdf';
 const readTransferForm = () => fs.promises.readFile(TRANSFER_FORM_PATH);
 
-/** @route GET /api/delivery-docs/takeover-form — 화면에서 양도증명서를 열어 보거나 인쇄할 때 */
+/**
+ * 고객이 작성할 위임장(대표님 2026-12-03, Dropbox 26. 렌트팀 '위임장.pdf'). 첨부서류 줄을 지우고 '주민등록 번호'를 '사업자 번호'로 바꿨으며,
+ * 고객이 채울 '년 월 일'과 위임자 칸에 형광펜 표시를 해 두었다. 위쪽은 대행업체가 채우므로 공란으로 보낸다.
+ */
+const POWER_OF_ATTORNEY_PATH = fileURLToPath(new URL('../assets/takeover-power-of-attorney.pdf', import.meta.url));
+export const POWER_OF_ATTORNEY_NAME = '위임장(작성할 곳 형광펜 표시).pdf';
+const readPowerOfAttorney = () => fs.promises.readFile(POWER_OF_ATTORNEY_PATH);
+
+/** @route GET /api/delivery-docs/takeover-form(?kind=poa) — 화면에서 양도증명서(또는 위임장)를 열어 보거나 인쇄할 때 */
 export const getTakeoverForm = async (req, res) => {
   try {
-    const buf = await readTransferForm();
+    const poa = req.query.kind === 'poa';
+    const buf = await (poa ? readPowerOfAttorney() : readTransferForm());
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(TRANSFER_FORM_NAME)}`);
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(poa ? POWER_OF_ATTORNEY_NAME : TRANSFER_FORM_NAME)}`);
     res.send(buf);
   } catch (error) {
-    res.status(500).json({ success: false, message: `양도증명서 양식을 읽지 못했습니다: ${error.message}` });
+    res.status(500).json({ success: false, message: `양식을 읽지 못했습니다: ${error.message}` });
   }
 };
 
 const fileNameOf = (file) => Buffer.from(file?.originalname || '', 'latin1').toString('utf8').replace(/[\\/:*?"<>|\r\n]/g, '_');
 
 /**
- * 인수 안내문 PDF와 자동차양도증명서를 고객에게 메일로 보낸다. 담당자가 [메일 보내기]를 눌렀을 때만 나간다.
+ * 인수 안내문 PDF, 자동차양도증명서, 위임장을 고객에게 메일로 보낸다. 담당자가 [메일 보내기]를 눌렀을 때만 나간다.
  * 안내문은 08.계약만료시준비서류 > 차량번호 폴더에도 남긴다(인쇄할 때와 같은 곳).
  * @route POST /api/delivery-docs/takeover-guide/send (multipart: file, to, cc?, subject, body, partyName, plateNo, contractId?)
  */
@@ -709,7 +718,8 @@ export const sendTakeoverGuide = async (req, res) => {
     const guideName = fileNameOf(req.file) || '차량인수안내.pdf';
     const files = [
       { fileName: guideName, buffer: req.file.buffer, contentType: 'application/pdf' },
-      { fileName: TRANSFER_FORM_NAME, buffer: await readTransferForm(), contentType: 'application/pdf' }
+      { fileName: TRANSFER_FORM_NAME, buffer: await readTransferForm(), contentType: 'application/pdf' },
+      { fileName: POWER_OF_ATTORNEY_NAME, buffer: await readPowerOfAttorney(), contentType: 'application/pdf' }
     ];
     await sendTakeoverGuideMail({ to, cc, mailSubject: subject, mailBody: body, files });
 
@@ -726,9 +736,9 @@ export const sendTakeoverGuide = async (req, res) => {
     logActivity({
       req, dept: '계약·출고부', action: ACTIONS.CONTRACT_TAKEOVER,
       target: /^[a-f0-9]{24}$/.test(contractId) ? { model: 'Contract', id: contractId } : undefined,
-      summary: `차량 인수 안내 메일 보냄: ${partyName} ${plateNo} → ${to} (안내문·양도증명서)`
+      summary: `차량 인수 안내 메일 보냄: ${partyName} ${plateNo} → ${to} (안내문·양도증명서·위임장)`
     });
-    res.json({ success: true, message: `${to}(으)로 인수 안내문과 자동차양도증명서를 보냈습니다.${saveNote}` });
+    res.json({ success: true, message: `${to}(으)로 인수 안내문, 자동차양도증명서, 위임장을 보냈습니다.${saveNote}` });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

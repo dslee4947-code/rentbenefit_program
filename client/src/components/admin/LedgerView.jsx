@@ -78,16 +78,14 @@ const FORM_STYLE = {
  */
 const SORTABLE = [
   { key: 'form', label: '형태' },
+  { key: null, label: '상태' },
   { key: 'ledgerNo', label: '구분(갑지)' },
   { key: 'contractorName', label: '계약자명' },
   { key: 'customerName', label: '고객명' },
   { key: 'carModel', label: '차종' },
-  { key: null, label: '차량 사양' },
   { key: 'plateNo', label: '차량번호' },
-  { key: null, label: '차대번호' },
   { key: 'deliveredAt', label: '출고일' },
   { key: 'contractEndAt', label: '계약종료일' },
-  { key: null, label: '상태' },
   { key: 'paidOut', label: '누적지출', numeric: true },
   { key: 'paidIn', label: '누적입금', numeric: true },
   { key: 'balance', label: '정산금액(보증금 제외)', numeric: true }
@@ -2387,7 +2385,7 @@ function LedgerView({ showToast, currentUser }) {
           </div>
 
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', minWidth: '1100px' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', minWidth: '900px' }}>
               <thead>
                 <tr style={{ background: 'var(--bg-main)' }}>
                   {SORTABLE.map((col, i) => {
@@ -2427,20 +2425,18 @@ function LedgerView({ showToast, currentUser }) {
                         {l.form || '장기'}
                       </span>
                     </td>
-                    <td style={{ padding: '0.55rem 0.4rem', fontWeight: '700', color: 'var(--primary)', whiteSpace: 'nowrap' }}>{l.ledgerNo}</td>
-                    <td style={{ padding: '0.55rem 0.4rem', minWidth: '8rem' }}>{l.header?.contractorName || l.company?.name || '-'}</td>
-                    <td style={{ padding: '0.55rem 0.4rem', minWidth: '5rem' }}>{l.header?.customerName || '-'}</td>
-                    <td style={{ padding: '0.55rem 0.4rem', minWidth: '10rem' }}>{l.header?.carModel || '-'}</td>
-                    <td style={{ padding: '0.55rem 0.4rem', minWidth: '11rem' }}>{l.header?.carSpec || '-'}</td>
-                    <td style={{ padding: '0.55rem 0.4rem', whiteSpace: 'nowrap' }}>{l.header?.plateNo || '-'}</td>
-                    <td style={{ padding: '0.55rem 0.4rem', whiteSpace: 'nowrap' }}>{l.header?.vin || '-'}</td>
-                    <td style={{ padding: '0.55rem 0.4rem', whiteSpace: 'nowrap' }}>{toDateInput(l.deliveredAt) || '-'}</td>
-                    <td style={{ padding: '0.55rem 0.4rem', whiteSpace: 'nowrap' }}>{toDateInput(l.header?.contractEndAt) || '-'}</td>
                     <td style={{ padding: '0.55rem 0.4rem', whiteSpace: 'nowrap' }}>
                       <span style={{ fontSize: '0.75rem', fontWeight: '700', padding: '0.15rem 0.45rem', borderRadius: '10px', background: l.status === '차량미배정' ? '#fff3cd' : 'var(--bg-main)', color: l.status === '차량미배정' ? '#8a6d1f' : 'var(--text-muted)' }}>
                         {l.status}
                       </span>
                     </td>
+                    <td style={{ padding: '0.55rem 0.4rem', fontWeight: '700', color: 'var(--primary)', whiteSpace: 'nowrap' }}>{l.ledgerNo}</td>
+                    <td style={{ padding: '0.55rem 0.4rem', minWidth: '8rem' }}>{l.header?.contractorName || l.company?.name || '-'}</td>
+                    <td style={{ padding: '0.55rem 0.4rem', minWidth: '5rem' }}>{l.header?.customerName || '-'}</td>
+                    <td style={{ padding: '0.55rem 0.4rem', minWidth: '10rem' }}>{l.header?.carModel || '-'}</td>
+                    <td style={{ padding: '0.55rem 0.4rem', whiteSpace: 'nowrap' }}>{l.header?.plateNo || '-'}</td>
+                    <td style={{ padding: '0.55rem 0.4rem', whiteSpace: 'nowrap' }}>{toDateInput(l.deliveredAt) || '-'}</td>
+                    <td style={{ padding: '0.55rem 0.4rem', whiteSpace: 'nowrap' }}>{toDateInput(l.header?.contractEndAt) || '-'}</td>
                     <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{toCommaString(l.summary?.paidOut)}</td>
                     <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{toCommaString(l.summary?.paidIn)}</td>
                     <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right', whiteSpace: 'nowrap', fontWeight: '700', color: (l.summary?.balance || 0) < 0 ? '#d9534f' : '#2f6f4e' }}>

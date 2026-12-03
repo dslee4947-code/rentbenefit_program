@@ -351,3 +351,161 @@ export default function InvoiceSheet({ innerRef, item, round, vehicles, total })
     </div>
   );
 }
+
+/**
+ * 합산 청구서 양식(대표님 2026-12-03). 같은 법인·같은 출금일의 계약 여러 건을 1장에 차량별 줄로 적는다.
+ * 대경인트라넷처럼 연장 1대와 신차전대차 1대가 계약 2건으로 나뉘어도 예전처럼 청구서 1장으로 나간다.
+ * 회차와 입금은 계약마다 따로라, 줄마다 계약번호·회차를 적는다.
+ * @param {{ innerRef: object, parts: Array<{ item: object, round: object, vehicles: object[], total: number }> }} props
+ */
+export function CombinedInvoiceSheet({ innerRef, parts }) {
+  const first = parts[0] || {};
+  const company = first.item?.company;
+  const name = company?.name || first.item?.customer?.name || '-';
+  const cell = { border: '1px solid #ccc', padding: '4px 6px', fontSize: '11px' };
+  const head = { ...cell, background: '#e8e8e8', fontWeight: 700, textAlign: 'center' };
+  const num = (v) => (Number(v) ? Number(v).toLocaleString() : '-');
+  const total = parts.reduce((s, p) => s + (Number(p.total) || 0), 0);
+  const dueDate = first.round?.dueDate;
+  const issuedAt = parts.map((p) => p.round?.issuedAt).find(Boolean);
+
+  // 줄: 계약 하나에 차가 여러 대면 차량번호를 이어 적는다
+  const rows = parts.map((p) => {
+    const r = p.round || {};
+    const ext = p.item?.contract?.contractKind === '연장';
+    return {
+      contractNo: p.item?.contract?.contractNo || '-',
+      plates: (p.vehicles || []).map((v) => v.plateNo || v.code).filter(Boolean).join(', ') || '-',
+      models: (p.vehicles || []).map((v) => v.carModel).filter(Boolean).join(', '),
+      no: `${r.no || '-'}회${ext ? ' (연장)' : ''}`,
+      rent: r.monthlyRent,
+      prev: (Number(r.prevUnpaid) || 0) + (Number(r.interest) || 0) - (Number(r.prevOverpaid) || 0),
+      etc: (Number(r.fine) || 0) + (Number(r.maintenance) || 0) + (Number(r.other) || 0),
+      total: p.total
+    };
+  });
+  const fineDocs = parts.flatMap((p) => (p.round?.attachments || [])
+    .filter((a) => !isMaintenanceKind(a.kind) && Number(a.amount) > 0 && isBilledNotice(a)));
+  const extras = parts.flatMap((p) => (p.round?.extras || []).filter((e) => Number(e.amount))
+    .map((e) => [`${p.item?.contract?.contractNo || ''} ${e.label || '기타 청구'}`, e.amount]));
+  const notes = parts.map((p) => [p.item?.contract?.contractNo, String(p.round?.invoiceNote || '').trim()]).filter(([, t]) => t);
+  const extLeads = parts.filter((p) => p.item?.contract?.contractKind === '연장' && Number(p.round?.no) === 1).map((p) => extensionNoticeOf(p.item.contract));
+  const debit = debitAccountOf(parts.flatMap((p) => p.vehicles || []), company, first.item?.customer);
+  const lateRate = Number(first.item?.lateInterestRate || first.round?.interestRate || 0);
+
+  return (
+    <div ref={innerRef} className="m-doc" style={{ width: '780px', padding: '28px', background: '#fff', color: '#111', fontFamily: "'Malgun Gothic', sans-serif" }}>
+      <div style={{ fontSize: '20px', fontWeight: 800, marginBottom: '4px' }}>{name}</div>
+      <div style={{ fontSize: '11px', color: '#555', marginBottom: '12px' }}>합산 청구서 · 계약 {parts.length}건</div>
+
+      <div style={{ background: '#8a8a8a', color: '#fff', padding: '5px 10px', fontWeight: 700, fontSize: '12px' }}>결제금액 내역</div>
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '16px', margin: '10px 0 2px' }}>
+        <table style={{ borderCollapse: 'collapse', fontSize: '11px' }}>
+          <tbody>
+            <tr><td style={{ padding: '1px 10px 1px 0', color: '#555' }}>결제일</td><td style={{ fontWeight: 700 }}>{ymd(dueDate)}</td></tr>
+            <tr><td style={{ padding: '1px 10px 1px 0', color: '#555' }}>작성기준일</td><td>{issuedAt ? ymd(issuedAt) : todayYmd()}</td></tr>
+            <tr><td style={{ padding: '1px 10px 1px 0', color: '#555' }}>출금 계좌</td><td>{debit ? `${debit.bankName} ${maskAccount(debit.accountNo)}` : '-'}</td></tr>
+          </tbody>
+        </table>
+        <div style={{ fontSize: '18px', fontWeight: 800, whiteSpace: 'nowrap' }}>{total.toLocaleString()} 원</div>
+      </div>
+
+      <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '12px' }}>
+        <thead>
+          <tr>
+            <th style={{ ...head, width: '28px' }}>No</th>
+            <th style={head}>계약번호</th>
+            <th style={head}>차량</th>
+            <th style={head}>회차</th>
+            <th style={head}>당월 렌트료</th>
+            <th style={head}>전월 미결제·이자</th>
+            <th style={head}>과태료·정비·기타</th>
+            <th style={head}>청구액</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={`${r.contractNo}-${i}`}>
+              <td style={{ ...cell, textAlign: 'center' }}>{i + 1}</td>
+              <td style={{ ...cell, textAlign: 'center' }}>{r.contractNo}</td>
+              <td style={cell}><b>{r.plates}</b>{r.models && <div style={{ fontSize: '10px', color: '#555' }}>{r.models}</div>}</td>
+              <td style={{ ...cell, textAlign: 'center', whiteSpace: 'nowrap' }}>{r.no}</td>
+              <td style={{ ...cell, textAlign: 'right' }}>{num(r.rent)}</td>
+              <td style={{ ...cell, textAlign: 'right' }}>{r.prev < 0 ? `- ${(-r.prev).toLocaleString()}` : num(r.prev)}</td>
+              <td style={{ ...cell, textAlign: 'right' }}>{num(r.etc)}</td>
+              <td style={{ ...cell, textAlign: 'right', fontWeight: 700 }}>{num(r.total)}</td>
+            </tr>
+          ))}
+          <tr>
+            <td colSpan={7} style={{ ...cell, textAlign: 'right', fontWeight: 800, background: '#f5f5f5' }}>합계</td>
+            <td style={{ ...cell, textAlign: 'right', fontWeight: 800, background: '#f5f5f5' }}>{total.toLocaleString()}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      {extras.length > 0 && (
+        <div style={{ marginTop: '8px', fontSize: '10.5px', color: '#444' }}>
+          기타 청구 내역: {extras.map(([k, v]) => `${k} ${Number(v).toLocaleString()}원`).join(' · ')}
+        </div>
+      )}
+
+      {notes.length > 0 && (
+        <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '12px' }}>
+          <tbody>
+            {notes.map(([no, t]) => (
+              <tr key={no}>
+                <th style={{ ...head, width: '110px' }}>비고 ({no})</th>
+                <td style={{ ...cell, whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{t}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {extLeads.map((t) => (
+        <div key={t} style={{ margin: '10px 0 0', padding: '6px 10px', border: '1px solid #1e3a8a', background: '#eff6ff', color: '#1e3a8a', fontSize: '11px', fontWeight: 700 }}>{t}</div>
+      ))}
+
+      {fineDocs.length > 0 && (
+        <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '14px' }}>
+          <thead>
+            <tr><th style={{ ...head, width: '36px' }}>No</th><th style={head}>구분</th><th style={head}>차량번호</th><th style={head}>금액</th></tr>
+          </thead>
+          <tbody>
+            {fineDocs.map((a, i) => (
+              <tr key={`${a.fileName}-${i}`}>
+                <td style={{ ...cell, textAlign: 'center' }}>{i + 1}</td>
+                <td style={{ ...cell, textAlign: 'center' }}>{a.kind}</td>
+                <td style={{ ...cell, textAlign: 'center' }}>{a.plateNo || '-'}</td>
+                <td style={{ ...cell, textAlign: 'right' }}>{Number(a.amount).toLocaleString()}</td>
+              </tr>
+            ))}
+            <tr>
+              <td colSpan={3} style={{ ...cell, textAlign: 'right', fontWeight: 700 }}>범칙금 / 과태료 합계</td>
+              <td style={{ ...cell, textAlign: 'right', fontWeight: 700 }}>{sumAmount(fineDocs).toLocaleString()}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+
+      {lateRate > 0 && (
+        <div style={{ marginTop: '14px', fontSize: '10.5px', color: '#555' }}>
+          결제일로부터 15일이 지나도록 입금되지 않은 금액은 다음 회차 청구서에 전월 미결제로 넘어가며, 연 {lateRate}%의 연체이율로 연체일수만큼 일할 계산한 이자가 함께 청구됩니다.
+        </div>
+      )}
+
+      <div style={{ marginTop: '14px', padding: '8px 10px', border: '1px solid #ddd', borderRadius: '4px', fontSize: '10.5px', color: '#444', background: '#fafafa' }}>
+        <b>입금 계좌 안내</b> &nbsp;{DEPOSIT_ACCOUNT.bankName} {DEPOSIT_ACCOUNT.accountNo} (예금주 {DEPOSIT_ACCOUNT.holder})
+        <div style={{ marginTop: '2px', color: '#666' }}>
+          렌트료는 출금일에 등록하신 계좌에서 자동이체됩니다. 자동이체가 되지 않은 경우에만 위 계좌로 합계 금액을 입금해 주시면 됩니다.
+        </div>
+      </div>
+
+      <div style={{ marginTop: '28px', borderTop: '2px solid #333', paddingTop: '10px', fontSize: '11px', color: '#444' }}>
+        <div style={{ fontWeight: 800, fontSize: '13px', color: '#111' }}>(주)렌트베네핏</div>
+        <div>서울시 서초구 양재대로 11길 36, 은관 505호 (양재동, 서울오토갤러리)</div>
+        <div>대표이사 신동일 | 사업자번호 422-88-02467 &nbsp;&nbsp; T. 02-547-0303 &nbsp; F. 02-529-3303</div>
+      </div>
+    </div>
+  );
+}

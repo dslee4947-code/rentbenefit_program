@@ -17,7 +17,7 @@ const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim())
  * @param {boolean} [props.lockTo] 받는 주소를 못 고치게(이미 승인한 주소)
  * @param {(m: {to: string, subject: string, body: string}) => void} props.onConfirm
  */
-export default function InvoiceMailDialog({ title, scheduleId, roundNo, values, initial, to: initialTo, lockTo, docs, currentUser, confirmLabel, onConfirm, onClose }) {
+export default function InvoiceMailDialog({ title, scheduleId, roundNo, draftUrl, draftBody, values, initial, to: initialTo, lockTo, docs, currentUser, confirmLabel, onConfirm, onClose }) {
   const [to, setTo] = useState(initialTo || '');
   const [subject, setSubject] = useState(initial?.subject || '');
   const [body, setBody] = useState(initial?.body || '');
@@ -25,13 +25,14 @@ export default function InvoiceMailDialog({ title, scheduleId, roundNo, values, 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   // 창을 연 때의 값으로 한 번만 만든다. 뒤에서 화면이 다시 그려져도 고치던 글을 덮지 않는다.
-  const [request] = useState(() => ({ scheduleId, roundNo, body: JSON.stringify(values || {}), role: currentUser?.role || 'viewer', keep: Boolean(initial) }));
+  // draftUrl을 주면 그 주소로 글을 만든다(합산 청구서: /combined/mail-draft)
+  const [request] = useState(() => ({ url: draftUrl || `${API_HOST}/api/billing-schedules/${scheduleId}/rounds/${roundNo}/mail-draft`, body: JSON.stringify(draftBody || values || {}), role: currentUser?.role || 'viewer', keep: Boolean(initial) }));
 
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const data = await fetch(`${API_HOST}/api/billing-schedules/${request.scheduleId}/rounds/${request.roundNo}/mail-draft`, {
+        const data = await fetch(request.url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-User-Role': request.role },
           body: request.body

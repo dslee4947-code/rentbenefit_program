@@ -113,6 +113,8 @@ const BillingRoundSchema = new Schema({
   }],
   sentAt: Date, // 메일을 보낸 시각
   sentTo: String, // 메일을 보낸 주소. 주소가 등록되지 않은 고객은 다음 회차에 이 주소를 쓴다
+  // 같은 법인·같은 출금일의 다른 계약과 합쳐 1장으로 보낸 청구서(합산 청구서). 회차·입금은 계약마다 그대로다
+  combinedInvoice: { _id: false, fileName: String, savedPath: String, contracts: [String], total: Number },
   paidAt: Date,
   paidAmount: { type: Number, default: 0 },
 

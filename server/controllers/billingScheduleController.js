@@ -726,11 +726,21 @@ const deliverInvoice = async ({ schedule, round, partyName, fileName, pdfBuffer,
     }
   }
 
+  await markRoundIssued({ schedule, round, partyName, saved, mailResult, req, user });
+  return { mailResult, mailError };
+};
+
+/**
+ * 회차를 발행됨(보냈으면 발송됨)으로 적고 활동 기록·캘린더를 정리한다.
+ * 한 장씩 보내는 청구서와 여러 계약을 합친 청구서가 같은 길을 쓴다.
+ */
+const markRoundIssued = async ({ schedule, round, partyName, saved, mailResult, req, user, combined }) => {
   // 정정 청구서를 다시 발행할 때 입금 결과(입금완료·미납)를 지우지 않는다
   round.status = ['입금완료', '미납'].includes(round.status) ? round.status : '청구됨';
   round.issuedAt = new Date();
   round.invoiceFileName = saved.fileName;
   round.invoiceSavedPath = saved.localPath;
+  round.combinedInvoice = combined || undefined;
   if (mailResult) {
     round.sentAt = new Date();
     round.sentTo = mailResult.to;
@@ -760,8 +770,154 @@ const deliverInvoice = async ({ schedule, round, partyName, fileName, pdfBuffer,
   } catch (err) {
     console.error('[청구서 발송] 캘린더 정리 실패:', err.message);
   }
+};
 
-  return { mailResult, mailError };
+/* ── 합산 청구서: 같은 법인·같은 출금일의 여러 계약을 청구서 1장으로 (대표님 2026-12-03) ──────────
+ * 대경인트라넷처럼 연장 1대 + 신차전대차 1대가 계약 2건으로 나뉘면 청구서가 2장 나갔다. 예전처럼 1장으로 보낸다.
+ * 회차·입금은 계약마다 그대로 따로 관리한다(입금 처리·미납·연체 이자는 회차표 그대로). 합치는 것은 청구서와 메일뿐이다.
+ */
+
+const loadCombinedItems = async (items) => {
+  if (!Array.isArray(items) || items.length < 2) return { error: '합칠 청구서를 2건 이상 골라 주세요.' };
+  const loaded = [];
+  for (const it of items) {
+    const schedule = await BillingSchedule.findById(it.scheduleId)
+      .populate('company', 'name billingEmail folderName')
+      .populate('customer', 'name email')
+      .populate('contract', 'contractNo contractKind extensionInfo contractDate endDate docFolderName leaseCompany vehicles vehicle');
+    const round = schedule?.rounds.find((r) => r.no === Number(it.roundNo));
+    if (!schedule || !round) return { error: '회차를 찾지 못했습니다. 새로고침 후 다시 해 주세요.' };
+    loaded.push({ schedule, round });
+  }
+  const companyIds = new Set(loaded.map((x) => String(x.schedule.company?._id || '')));
+  if (companyIds.has('') || companyIds.size !== 1) return { error: '같은 법인의 계약만 합칠 수 있습니다. 법인이 연결되지 않은 계약은 계약 정보에서 법인을 먼저 연결해 주세요.' };
+  if (new Set(loaded.map((x) => formatYmd(x.round.dueDate))).size !== 1) return { error: '출금일이 같은 청구서만 합칠 수 있습니다.' };
+  if (new Set(loaded.map((x) => String(x.schedule._id))).size !== loaded.length) return { error: '같은 계약의 회차가 두 번 들어 있습니다.' };
+  return { loaded };
+};
+
+/** 합산 청구서의 계약별 줄(메일 본문 안내와 활동 기록에 쓴다) */
+const combinedLinesOf = async (loaded) => {
+  const lines = [];
+  for (const { schedule, round } of loaded) {
+    const plates = (await Vehicle.find({ _id: { $in: [...(schedule.contract?.vehicles || []), schedule.contract?.vehicle].filter(Boolean) } }).select('plateNo carModel').lean())
+      .map((v) => [v.carModel, v.plateNo].filter(Boolean).join(' ')).join(', ');
+    lines.push({ contractNo: schedule.contract?.contractNo || '', plates, no: round.no, total: Number(round.total) || 0 });
+  }
+  return lines;
+};
+
+const combinedMailOf = async (loaded) => {
+  const { schedule, round } = loaded[0];
+  const lines = await combinedLinesOf(loaded);
+  const total = lines.reduce((s, l) => s + l.total, 0);
+  const values = {
+    ...invoiceMailValues(schedule, round, total),
+    계약번호: lines.map((l) => l.contractNo).join(', '),
+    회차: lines.map((l) => l.no).join('·'),
+    총회차: ''
+  };
+  const infoText = [
+    `이번 청구서는 계약 ${lines.length}건을 1장으로 합쳤습니다.`,
+    ...lines.map((l) => `- ${l.contractNo} ${l.plates} ${l.no}회차 : ${l.total.toLocaleString()}원`),
+    `- 합계 : ${total.toLocaleString()}원`
+  ].join('\n');
+  return { partyName: resolvePartyName(schedule), values, infoText, lines, total };
+};
+
+/**
+ * 합산 청구 메일 미리보기. 저장·발송은 하지 않는다.
+ * @route POST /api/billing-schedules/combined/mail-draft  { items: [{scheduleId, roundNo}] }
+ */
+export const getCombinedMailDraft = async (req, res) => {
+  try {
+    const { loaded, error } = await loadCombinedItems(req.body?.items);
+    if (error) return res.status(400).json({ success: false, message: error });
+    const { values, infoText } = await combinedMailOf(loaded);
+    res.json({ success: true, ...(await draftInvoiceMail({ values, infoText })) });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * 합산 청구서를 저장하고 메일 1통으로 보낸다. 합친 회차는 모두 발행·발송된 것으로 적는다.
+ * 화면 [최종 보내기]로만 나간다. 자동 발송에 승인만 걸린 회차는 풀고, 이미 보내는 중이거나 보낸 회차가 있으면 멈춘다.
+ * @route POST /api/billing-schedules/combined/issue (multipart: file, items(JSON), to, mailSubject?, mailBody?)
+ */
+export const issueCombined = async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ success: false, message: '청구서 PDF가 없습니다.' });
+    let items;
+    try { items = JSON.parse(req.body.items || '[]'); } catch { items = null; }
+    const { loaded, error } = await loadCombinedItems(items);
+    if (error) return res.status(400).json({ success: false, message: error });
+    const to = String(req.body.to || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return res.status(400).json({ success: false, message: '받는 사람 이메일을 확인해 주세요.' });
+
+    for (const { schedule, round } of loaded) {
+      if (round.issuedAt) return res.status(409).json({ success: false, message: `${schedule.contract?.contractNo} ${round.no}회차는 이미 발행했습니다.` });
+      if (['발송중', '발송완료'].includes(round.autoSend?.status)) {
+        return res.status(409).json({ success: false, message: `${schedule.contract?.contractNo} ${round.no}회차는 자동 발송으로 보내는 중이거나 이미 보냈습니다.` });
+      }
+      const missingDoc = await findMissingAttachment(round);
+      if (missingDoc) return res.status(410).json({ success: false, message: `함께 보낼 서류(${missingDoc})를 찾지 못해 보내지 않았습니다.` });
+    }
+    // 자동 발송 승인만 걸린 회차는 조건부로 푼다(아침 발송과 겹치지 않게)
+    for (const x of loaded) {
+      if (!x.round.autoSend?.status) continue;
+      const released = await BillingSchedule.updateOne(
+        { _id: x.schedule._id, rounds: { $elemMatch: { no: x.round.no, 'autoSend.status': x.round.autoSend.status } } },
+        { $unset: { 'rounds.$.autoSend': '' } }
+      );
+      if (released.modifiedCount !== 1) return res.status(409).json({ success: false, message: '자동 발송이 방금 청구서를 보내기 시작했습니다. 새로고침 후 확인해 주세요.' });
+      x.round.autoSend = undefined;
+    }
+
+    const { partyName, values, infoText, lines, total } = await combinedMailOf(loaded);
+    const due = formatYmd(loaded[0].round.dueDate);
+    const saved = await saveDocument({
+      partyName,
+      kind: 'invoice',
+      subFolder: '합산청구서',
+      fileName: `${partyName}_청구서_${due}_합산${lines.length}건.pdf`,
+      fileBuffer: req.file.buffer,
+      keepPrevious: true
+    });
+
+    const extraFiles = [];
+    for (const { round } of loaded) {
+      for (const att of round.attachments || []) {
+        const buffer = await readSavedFile(att.savedPath);
+        if (buffer) extraFiles.push({ fileName: att.fileName, buffer });
+      }
+    }
+    let mailResult = null;
+    let mailError = null;
+    try {
+      mailResult = await sendInvoiceMail({
+        to, infoText, fileName: saved.fileName, fileBuffer: req.file.buffer, extraFiles, ...editedMailOf(req.body), values: { ...values, 계약자: partyName }
+      });
+    } catch (err) {
+      mailError = err.message;
+    }
+
+    const combined = { fileName: saved.fileName, savedPath: saved.localPath, contracts: lines.map((l) => l.contractNo), total };
+    for (const { schedule, round } of loaded) {
+      await markRoundIssued({ schedule, round, partyName, saved, mailResult, req, combined });
+    }
+    res.json({
+      success: true,
+      fileName: saved.fileName,
+      mailSent: Boolean(mailResult),
+      mailError,
+      message: mailError
+        ? `합산 청구서를 저장했지만 메일은 보내지 못했습니다. ${mailError}`
+        : `합산 청구서(${lines.length}건, ${total.toLocaleString()}원)를 ${mailResult.to}로 보냈습니다.`
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
 };
 
 /**

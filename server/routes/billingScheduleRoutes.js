@@ -6,6 +6,8 @@ import {
   getDueRounds,
   updateRound,
   issueRound,
+  issueCombined,
+  getCombinedMailDraft,
   addRoundAttachment,
   removeRoundAttachment,
   bulkUpdateRoundStatus,
@@ -58,6 +60,9 @@ router.get('/auto-send/history', getSendHistory);
 router.get('/auto-send/payments', getPaymentChecks);
 // 미납 고객과 1·2·3차 안내 메일(:id 보다 먼저 선언)
 router.get('/unpaid-customers', getUnpaidCustomers);
+// 합산 청구서(같은 법인·같은 출금일의 계약 여러 건을 1장으로)
+router.post('/combined/mail-draft', checkWritePermission, getCombinedMailDraft);
+router.post('/combined/issue', checkWritePermission, upload.single('file'), issueCombined);
 router.get('/', getSchedulesSummary);
 router.get('/contract/:contractId', getScheduleByContract);
 // 회차를 고르지 않고 '다음에 나갈 청구서'에 서류를 붙인다

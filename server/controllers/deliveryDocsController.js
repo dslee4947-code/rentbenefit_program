@@ -718,9 +718,11 @@ export const sendTakeoverGuide = async (req, res) => {
     const guideName = fileNameOf(req.file) || '차량인수안내.pdf';
     const files = [
       { fileName: guideName, buffer: req.file.buffer, contentType: 'application/pdf' },
-      { fileName: TRANSFER_FORM_NAME, buffer: await readTransferForm(), contentType: 'application/pdf' },
-      { fileName: POWER_OF_ATTORNEY_NAME, buffer: await readPowerOfAttorney(), contentType: 'application/pdf' }
+      { fileName: TRANSFER_FORM_NAME, buffer: await readTransferForm(), contentType: 'application/pdf' }
     ];
+    // 위임장은 법인 고객만(개인은 주민등록등본·주민등록증 사본만 받는다, 대표님 2026-12-03)
+    const withPoa = req.body.withPoa !== '0';
+    if (withPoa) files.push({ fileName: POWER_OF_ATTORNEY_NAME, buffer: await readPowerOfAttorney(), contentType: 'application/pdf' });
     await sendTakeoverGuideMail({ to, cc, mailSubject: subject, mailBody: body, files });
 
     // 폴더 저장은 메일이 나간 뒤 덤이다. 실패해도 발송은 된 것이라 알리기만 한다
@@ -736,9 +738,9 @@ export const sendTakeoverGuide = async (req, res) => {
     logActivity({
       req, dept: '계약·출고부', action: ACTIONS.CONTRACT_TAKEOVER,
       target: /^[a-f0-9]{24}$/.test(contractId) ? { model: 'Contract', id: contractId } : undefined,
-      summary: `차량 인수 안내 메일 보냄: ${partyName} ${plateNo} → ${to} (안내문·양도증명서·위임장)`
+      summary: `차량 인수 안내 메일 보냄: ${partyName} ${plateNo} → ${to} (안내문·양도증명서${withPoa ? '·위임장' : ''})`
     });
-    res.json({ success: true, message: `${to}(으)로 인수 안내문, 자동차양도증명서, 위임장을 보냈습니다.${saveNote}` });
+    res.json({ success: true, message: `${to}(으)로 인수 안내문, 자동차양도증명서${withPoa ? ', 위임장' : ''}을 보냈습니다.${saveNote}` });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

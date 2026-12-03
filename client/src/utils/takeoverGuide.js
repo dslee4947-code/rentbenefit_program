@@ -21,6 +21,18 @@ export const DEFAULT_TAKEOVER_DOCS = [
   '자동차보험 가입 (담당 팀장이 별도로 안내 전화드립니다)'
 ];
 
+/** 개인 고객이 보내 줄 서류. 주민등록등본과 주민등록증 사본이면 되고 위임장은 받지 않는다(대표님 2026-12-03) */
+export const PERSONAL_TAKEOVER_DOCS = [
+  '자동차양도증명서 3부 (첨부 양식, V 표시 세 곳 작성 및 서명 또는 인감 날인)',
+  '주민등록등본 1부',
+  '주민등록증 사본',
+  '자동차보험 가입 (담당 팀장이 별도로 안내 전화드립니다)'
+];
+/** 법인·개인에 맞는 기본 서류 목록 */
+export const defaultTakeoverDocs = (form) => (form?.personal ? PERSONAL_TAKEOVER_DOCS : DEFAULT_TAKEOVER_DOCS);
+/** 위임장은 법인 고객에게만 보낸다 */
+export const needsPowerOfAttorney = (form) => !form?.personal;
+
 /**
  * 메일에 붙이는 자동차양도증명서에서 고객이 적을 곳. 양식에 V 표시를 해 둔 세 군데다(대표님 2026-12-02).
  * 서버 assets/takeover-transfer-form.pdf와 짝이다. 개인 고객이면 날인 문구만 바뀐다.
@@ -100,8 +112,8 @@ export const takeoverSteps = (form) => {
   const reg = korDate(form.registerDate);
   return [
     payStep(form),
-    '첨부한 자동차양도증명서를 3부 출력하여 V 표시된 세 곳(양수인 정보·주행거리·서명란) 작성, 위임장 1부는 형광펜 표시 부분 작성',
-    `작성한 양도증명서 3부와 위임장을 아래 요청 서류와 함께 ${docs ? `${docs}까지 ` : ''}당사로 회신`,
+    `첨부한 자동차양도증명서를 3부 출력하여 V 표시된 세 곳(양수인 정보·주행거리·서명란) 작성${needsPowerOfAttorney(form) ? ', 위임장 1부는 형광펜 표시 부분 작성' : ''}`,
+    `작성한 양도증명서 3부${needsPowerOfAttorney(form) ? '와 위임장' : ''}를 아래 요청 서류와 함께 ${docs ? `${docs}까지 ` : ''}당사로 회신`,
     `서류 접수 후 대행업체에서 직접 연락드려${reg ? `, ${reg}에` : ''} 차량번호 변경 및 이전 등록 진행`
   ];
 };
@@ -109,7 +121,7 @@ export const takeoverSteps = (form) => {
 /** 화면에서 고친 서류 목록(form.docs)이 있으면 그것을, 없으면 기본 목록을 쓴다 */
 export const takeoverDocLines = (form) => (typeof form.docs === 'string'
   ? form.docs.split('\n').map((t) => t.trim()).filter(Boolean)
-  : DEFAULT_TAKEOVER_DOCS);
+  : defaultTakeoverDocs(form));
 
 /**
  * 주의 문구. pay는 납부 금액 아래에, deadline은 안내 끝에 붙는다.
@@ -147,7 +159,7 @@ export const takeoverGuideText = (form, account) => {
     ...notes.pay.map((t) => `※ ${t}`), '',
     '■ 입금 계좌 안내', `-.계좌번호 : ${account.accountNo} (${account.bankName})`, `-.예금주 : ${account.holder}`, '',
     '■ 자동차양도증명서 작성 방법 (첨부 파일의 V 표시 세 곳)', ...transferFormItems(form).map((t, i) => `${i + 1}. ${t}`), `※ ${TRANSFER_FORM_NOTE}`, '',
-    '■ 위임장 작성 방법 (첨부 파일의 형광펜 표시 부분)', ...powerOfAttorneyItems(form).map((t, i) => `${i + 1}. ${t}`), `※ ${POWER_OF_ATTORNEY_NOTE}`, '',
+    ...(needsPowerOfAttorney(form) ? ['■ 위임장 작성 방법 (첨부 파일의 형광펜 표시 부분)', ...powerOfAttorneyItems(form).map((t, i) => `${i + 1}. ${t}`), `※ ${POWER_OF_ATTORNEY_NOTE}`, ''] : []),
     '■ 요청 서류', ...takeoverDocLines(form).map((t) => `-.${t}`), '',
     '■ 서류 보내실 곳', `-.${form.sendTo || SEND_TO}`, '',
     ...notes.deadline.map((t) => `※ ${t}`),
@@ -165,7 +177,7 @@ export const TAKEOVER_CHECKLIST = [
       '마지막 회차와 미납 회차 확인 (청구 화면)',
       '고지서 관리에서 미납 통행료·과태료 확인',
       '보증금이 있으면 인수가에서 뺄 금액 확인',
-      '고객에게 [메일 보내기]로 안내문·자동차양도증명서(V 표시본)·위임장(형광펜 표시본)을 함께 보내기'
+      '고객에게 [메일 보내기]로 안내문·자동차양도증명서(V 표시본)·위임장(형광펜 표시본, 법인만)을 함께 보내기'
     ]
   },
   {
@@ -174,8 +186,9 @@ export const TAKEOVER_CHECKLIST = [
       '합계 금액 입금 확인',
       '합계를 받았으면 마지막 회차 CMS 출금 중지',
       '양도증명서 3부에 양수인 정보·주행거리·서명(날인) 세 곳이 모두 적혔는지 확인',
-      '위임장에 날짜·위임자·법인인감 날인·사업자 번호·주소·전화번호가 적혔는지 확인',
-      '고객 서류 도착 확인 (인감증명서·등기부등본은 1개월 내 발급분인지)',
+      '(법인) 위임장에 날짜·위임자·법인인감 날인·사업자 번호·주소·전화번호가 적혔는지 확인',
+      '(개인) 주민등록등본 1부와 주민등록증 사본이 왔는지 확인',
+      '고객 서류 도착 확인 (법인 인감증명서·등기부등본은 1개월 내 발급분인지)',
       '보험 담당 팀장이 고객 보험 가입 안내'
     ]
   },

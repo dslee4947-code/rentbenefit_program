@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Search, Printer, Copy, FileText, X, CheckSquare, Mail } from 'lucide-react';
 import { korDate, PAGE_W, LINE, NAVY, NOTE_BG, RED, labelCell, moneyCell, tableStyle, won } from '../../utils/endDocStyle.js';
 import {
-  DEFAULT_TAKEOVER_DOCS, POWER_OF_ATTORNEY_NOTE, SEND_TO, TAKEOVER_CHECKLIST, TRANSFER_FORM_NOTE, rentStatusOf, takeoverAmounts, takeoverDocLines, takeoverGuideText, takeoverNotes, takeoverSteps, transferFormItems, powerOfAttorneyItems
+  defaultTakeoverDocs, needsPowerOfAttorney, POWER_OF_ATTORNEY_NOTE, SEND_TO, TAKEOVER_CHECKLIST, TRANSFER_FORM_NOTE, rentStatusOf, takeoverAmounts, takeoverDocLines, takeoverGuideText, takeoverNotes, takeoverSteps, transferFormItems, powerOfAttorneyItems
 } from '../../utils/takeoverGuide.js';
 import { printFitted, makeFittedPdf } from '../../utils/printFit.js';
 import { A4Page, Band, DocHead, PairTable } from './EndDocParts.jsx';
@@ -73,13 +73,17 @@ export function TakeoverGuideSheet({ form, innerRef }) {
           <div style={{ fontSize: '12px', color: '#333', marginTop: '3px' }}>※ {TRANSFER_FORM_NOTE}</div>
         </div>
 
-        <Band top={16}>5.  위임장 작성 방법 (첨부 파일의 형광펜 표시 부분)</Band>
-        <div style={box}>
-          {powerOfAttorneyItems(form).map((t, i) => <div key={t}>{i + 1}. {t}</div>)}
-          <div style={{ fontSize: '12px', color: '#333', marginTop: '3px' }}>※ {POWER_OF_ATTORNEY_NOTE}</div>
-        </div>
+        {needsPowerOfAttorney(form) && (
+          <>
+            <Band top={16}>5.  위임장 작성 방법 (첨부 파일의 형광펜 표시 부분)</Band>
+            <div style={box}>
+              {powerOfAttorneyItems(form).map((t, i) => <div key={t}>{i + 1}. {t}</div>)}
+              <div style={{ fontSize: '12px', color: '#333', marginTop: '3px' }}>※ {POWER_OF_ATTORNEY_NOTE}</div>
+            </div>
+          </>
+        )}
 
-        <Band top={16}>6.  요청 서류</Band>
+        <Band top={16}>{needsPowerOfAttorney(form) ? 6 : 5}.  요청 서류</Band>
         <div style={box}>
           {takeoverDocLines(form).map((t) => <div key={t}>• {t}</div>)}
         </div>
@@ -196,6 +200,7 @@ export default function TakeoverGuideView({ showToast }) {
       fd.append('body', mail.body);
       fd.append('partyName', form.party.trim());
       fd.append('plateNo', form.plateNo.trim());
+      fd.append('withPoa', needsPowerOfAttorney(form) ? '1' : '0');
       if (contract?.contractId) fd.append('contractId', contract.contractId);
       const data = await fetch(`${API_HOST}/api/delivery-docs/takeover-guide/send`, { method: 'POST', body: fd }).then((r) => r.json()).catch(() => null);
       if (!data?.success) { showToast?.(data?.message || '메일을 보내지 못했습니다.', 'error'); return; }
@@ -342,7 +347,7 @@ export default function TakeoverGuideView({ showToast }) {
           ))}
 
           <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-            <input type="checkbox" checked={!!form.personal} onChange={set('personal')} /> 개인 고객 (날인 문구를 "인감"으로)
+            <input type="checkbox" checked={!!form.personal} onChange={set('personal')} /> 개인 고객 (서류: 주민등록등본·주민등록증 사본, 위임장 없음)
           </label>
 
           <div>
@@ -353,15 +358,15 @@ export default function TakeoverGuideView({ showToast }) {
               )}
             </div>
             <textarea
-              value={typeof form.docs === 'string' ? form.docs : DEFAULT_TAKEOVER_DOCS.join('\n')}
+              value={typeof form.docs === 'string' ? form.docs : defaultTakeoverDocs(form).join('\n')}
               onChange={(e) => setForm((f) => ({ ...f, docs: e.target.value }))}
               rows={8}
               style={{ ...input, resize: 'vertical', lineHeight: 1.5, fontFamily: 'inherit' }}
             />
-            <div style={{ color: '#4b5563', marginTop: '0.2rem' }}>한 줄이 한 항목입니다. 기본 목록은 법인 기준입니다.{form.personal ? ' 개인 고객이면 서류를 맞게 고쳐 주세요.' : ''}</div>
+            <div style={{ color: '#4b5563', marginTop: '0.2rem' }}>한 줄이 한 항목입니다. {form.personal ? '개인 고객 기본 목록입니다 (주민등록등본·주민등록증 사본, 위임장 없음).' : '법인 고객 기본 목록입니다.'}</div>
           </div>
 
-          <button type="button" onClick={openMail} style={btn('#059669')}><Mail size={14} /> 메일 보내기 (안내문 + 양도증명서 + 위임장)</button>
+          <button type="button" onClick={openMail} style={btn('#059669')}><Mail size={14} /> 메일 보내기 (안내문 + 양도증명서{needsPowerOfAttorney(form) ? ' + 위임장' : ''})</button>
           <button type="button" onClick={() => openTransferForm()} style={btn('#fff', 'var(--text-main)')}><FileText size={14} /> 자동차양도증명서(V 표시) 보기</button>
           <button type="button" onClick={() => openTransferForm('poa')} style={btn('#fff', 'var(--text-main)')}><FileText size={14} /> 위임장(형광펜 표시) 보기</button>
           <button type="button" onClick={print} style={btn('var(--primary)')}><Printer size={14} /> 안내문 인쇄·PDF</button>
@@ -391,10 +396,10 @@ export default function TakeoverGuideView({ showToast }) {
               <textarea value={mail.body} onChange={(e) => setMail((m) => ({ ...m, body: e.target.value }))} rows={16} style={{ ...input, resize: 'vertical', lineHeight: 1.5, fontFamily: 'inherit' }} />
             </label>
             <div style={{ background: '#f3f4f6', borderRadius: '6px', padding: '0.5rem 0.7rem', lineHeight: 1.6 }}>
-              <b>첨부 3개</b><br />
+              <b>첨부 {needsPowerOfAttorney(form) ? 3 : 2}개</b><br />
               • {fileName()}_{todayYmd()}.pdf (지금 화면의 안내문)<br />
-              • 자동차양도증명서(작성할 곳 V 표시).pdf — 양수인 정보 · 주행거리 · 서명란<br />
-              • 위임장(작성할 곳 형광펜 표시).pdf — 날짜 · 위임자(법인인감) · 사업자 번호 · 주소 · 전화번호
+              • 자동차양도증명서(작성할 곳 V 표시).pdf — 양수인 정보 · 주행거리 · 서명란
+              {needsPowerOfAttorney(form) && <><br />• 위임장(작성할 곳 형광펜 표시).pdf — 날짜 · 위임자(법인인감) · 사업자 번호 · 주소 · 전화번호</>}
             </div>
             <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
               <button type="button" onClick={() => setMail(null)} disabled={sending} style={btn('#fff', 'var(--text-muted)')}>취소</button>

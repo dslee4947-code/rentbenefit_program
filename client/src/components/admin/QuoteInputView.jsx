@@ -1198,12 +1198,48 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
     printFitted(element, { ...options, title });
   };
 
-  const archiveQuotePdf = async (quoteId) => {
+  const makeSheetPdf = () => {
     const { element, orientation, marginMm } = sheetPrintSetup();
-    if (!element || !quoteId) return;
+    if (!element) return null;
+    return withoutPhoneZoom(() => makeFittedPdf(element, { orientation, marginMm, onePage: true }));
+  };
+
+  /**
+   * 견적서를 PDF 파일로 바로 내려받는다. 핸드폰은 인쇄 창이 잘 안 떠서 이 버튼으로 받는다.
+   * 내려받은 파일과 같은 PDF를 계약자 폴더에도 남긴다.
+   */
+  const [pdfMaking, setPdfMaking] = useState(false);
+  const downloadSheetPdf = async (fileName) => {
+    if (pdfMaking) return;
+    setPdfMaking(true);
+    try {
+      const saved = saveQuoteRecord({ silent: true });
+      const blob = await makeSheetPdf();
+      if (!blob) throw new Error('견적서 화면을 찾지 못했습니다.');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${fileName}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      showToast('PDF 파일을 내려받았습니다.', 'success');
+      saved.then((result) => { if (result?.savedQuote?._id) archiveQuotePdf(result.savedQuote._id, blob); });
+    } catch (err) {
+      console.error('[견적서 PDF 받기]', err);
+      showToast(err.message || 'PDF 파일을 만들지 못했습니다.', 'error');
+    } finally {
+      setPdfMaking(false);
+    }
+  };
+
+  const archiveQuotePdf = async (quoteId, madeBlob = null) => {
+    const { element } = sheetPrintSetup();
+    if ((!element && !madeBlob) || !quoteId) return;
 
     try {
-      const blob = await withoutPhoneZoom(() => makeFittedPdf(element, { orientation, marginMm, onePage: true }));
+      const blob = madeBlob || await makeSheetPdf();
 
       const fd = new FormData();
       fd.append('file', blob, 'quote.pdf');
@@ -3814,7 +3850,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
           )}
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }} className="no-print">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.8rem', marginBottom: '2rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }} className="no-print">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
             <h4 style={{ fontWeight: '800', color: 'var(--text-bright)', margin: 0, fontSize: '1.2rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               {printFormType === 'comparison' ? '📋 비교견적서 (차량 조건비교표)' : '📄 장기렌터카 견적서'}
@@ -3825,6 +3861,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                 : '선택하신 차량 사양의 정식 인쇄용 견적서를 출력하고 다운로드할 수 있습니다.'}
             </p>
           </div>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <button
             type="button"
             onClick={() => {
@@ -3854,6 +3891,21 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
           >
             인쇄하기 / PDF 다운로드
           </button>
+          <button
+            type="button"
+            disabled={pdfMaking}
+            onClick={() => downloadSheetPdf(printFormType === 'comparison'
+              ? `비교견적서_${displayCustomerName}_${todayDateStr}`
+              : `견적서_${displayCustomerName}_${todayDateStr}`)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '0.4rem', background: '#fff', color: '#111e38',
+              border: '1.5px solid #111e38', padding: '0.55rem 1.1rem', borderRadius: '8px', fontWeight: '700',
+              cursor: pdfMaking ? 'wait' : 'pointer', opacity: pdfMaking ? 0.6 : 1
+            }}
+          >
+            {pdfMaking ? 'PDF 만드는 중…' : 'PDF 파일 받기 (핸드폰)'}
+          </button>
+          </div>
         </div>
 
         {/* Print & Screen Stylesheet */}

@@ -3812,6 +3812,16 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                             fontFamily: 'inherit'
                           }}
                         />
+                        {/* 만기에 차를 사지 못하고 꼭 돌려줘야 하는 상품(벤츠 모빌리티 장기렌트 등).
+                            비교 견적서에서 인수가 대신 '만기 반납', 종료 후 납입액은 보증금 반환으로 보여 준다 */}
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.3rem', fontSize: '0.75rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={!!opt.returnOnly}
+                            onChange={(e) => updateVehicleOption(veh.id, opt.id, { returnOnly: e.target.checked })}
+                          />
+                          만기 반납 (인수 불가)
+                        </label>
                       </div>
                     ))}
                   </div>
@@ -4360,7 +4370,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                           }}>
                             <div>보증금 {Math.round(opt.depositRate * 100)}%</div>
                             <div>선수금 {Math.round(opt.advancePaymentRate * 100)}%</div>
-                            <div>인수가 {Math.round(opt.residualRate * 100)}%</div>
+                            <div>{opt.returnOnly ? `잔존가 ${Math.round(opt.residualRate * 100)}% · 만기 반납` : `인수가 ${Math.round(opt.residualRate * 100)}%`}</div>
                           </div>
                         </th>
                       );
@@ -4411,8 +4421,10 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                   {/* 인수가 */}
                   <tr>
                     <td className="row-header" style={{ background: '#f9f8f6', borderRight: '1px solid #ad885c' }}>인수가</td>
-                    {displaySelectedOptions.map(({ calc }, idx) => (
-                      <td key={idx} style={getCellStyles(idx, true)}>{toCommaString(calc.takeoverPrice)}</td>
+                    {displaySelectedOptions.map(({ opt, calc }, idx) => (
+                      <td key={idx} style={getCellStyles(idx, true, opt.returnOnly ? { textAlign: 'center', fontWeight: '700', color: '#b45309' } : {})}>
+                        {opt.returnOnly ? '만기 반납 (인수 불가)' : toCommaString(calc.takeoverPrice)}
+                      </td>
                     ))}
                     <td style={{ background: '#f9f8f6', textAlign: 'center', color: '#94a3b8' }}>-</td>
                   </tr>
@@ -4451,8 +4463,11 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                   {/* 종료 후 납입액 */}
                   <tr>
                     <td className="row-header" style={{ background: '#ffffff', borderRight: '1px solid #ad885c' }}>종료 후 납입액</td>
-                    {displaySelectedOptions.map(({ calc }, idx) => (
-                      <td key={idx} style={getCellStyles(idx, false)}>{toCommaString(calc.takeoverPrice - calc.deposit)}</td>
+                    {displaySelectedOptions.map(({ opt, calc }, idx) => (
+                      // 만기 반납 상품은 만기에 낼 돈이 없고 보증금만 돌려받는다
+                      <td key={idx} style={getCellStyles(idx, false, opt.returnOnly ? { textAlign: 'center' } : {})}>
+                        {opt.returnOnly ? (calc.deposit > 0 ? `보증금 반환 (${toCommaString(calc.deposit)})` : '-') : toCommaString(calc.takeoverPrice - calc.deposit)}
+                      </td>
                     ))}
                     <td style={{ background: '#ffffff', textAlign: 'center', color: '#94a3b8' }}>-</td>
                   </tr>
@@ -4460,13 +4475,15 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                   <tr style={{ borderTop: '2px solid #ad885c', borderBottom: '2px solid #ad885c' }}>
                     <td className="row-header" style={{ background: '#f9f8f6', borderRight: '1px solid #ad885c' }}>총구입가</td>
                     {displaySelectedOptions.map(({ opt, calc }, idx) => {
-                      const totalBuyCost = calc.advancePayment + (calc.monthlyLeaseFee * opt.termYears * 12) + calc.takeoverPrice;
+                      // 만기 반납 상품은 차를 사지 않으니 인수가를 더하지 않는다(선수금 + 월 납입액계 = 총 비용)
+                      const totalBuyCost = calc.advancePayment + (calc.monthlyLeaseFee * opt.termYears * 12) + (opt.returnOnly ? 0 : calc.takeoverPrice);
                       return (
                         <td 
                           key={idx} 
                           style={getCellStyles(idx, true, { fontWeight: '800', fontSize: '15.2px' })}
                         >
                           {toCommaString(totalBuyCost)}
+                          {opt.returnOnly && <div style={{ fontSize: '9pt', fontWeight: '600', color: '#b45309' }}>반납 시 총 비용</div>}
                         </td>
                       );
                     })}

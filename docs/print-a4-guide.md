@@ -29,6 +29,7 @@
 |---|---|
 | `printFitted(element, { orientation, marginMm, onePage, title })` | **인쇄 / PDF 다운로드 버튼.** 브라우저 인쇄 창을 연다. 인쇄 창에서 "PDF로 저장"을 고르면 같은 모양의 PDF가 된다. `title`은 저장할 때의 기본 파일 이름이다. |
 | `makeFittedPdf(element, { orientation, marginMm, imageType })` | **PDF 파일(Blob)이 필요할 때.** 서버 보관이나 메일 첨부에 쓴다. 인쇄 창 없이 만든다. 화면을 그림으로 떠서 표의 선이 인쇄본보다 조금 굵게 나온다. 사람이 받아 보는 PDF 버튼은 `printFitted`를 쓴다. |
+| `makeFittedImage(element)` | **사진(PNG) 한 장이 필요할 때.** 핸드폰에서 카톡으로 사진을 보낼 때 쓴다. 화면 캡처는 글자가 뭉개져서 문서를 원래 폭으로 2~3배 크게 그린다(아이폰 한도 때문에 긴 변 4,000px 안). 견적서 [사진으로 받기]. |
 | `measurePrintFit(element, options)` | 배율만 계산한다(위 두 함수가 안에서 쓴다). |
 | `makeA4PagesPdf(pages)` | **A4 크기로 그린 쪽 여러 장을 PDF 한 파일로 묶을 때.** 세로·가로가 섞인 서류 묶음(구청 증차 서류)에 쓴다. 쪽마다 `data-orientation`을 단다. |
 

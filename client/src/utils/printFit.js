@@ -1,4 +1,5 @@
 import html2pdf from 'html2pdf.js';
+import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 
 /**
@@ -143,6 +144,39 @@ export const makeFittedPdf = async (element, { orientation = 'portrait', marginM
       })
       .from(element)
       .outputPdf('blob');
+  } finally {
+    element.classList.remove('print-fit-capture');
+    element.style.removeProperty('--print-fit-width');
+  }
+};
+
+/**
+ * 같은 문서를 사진(PNG) 한 장으로 만든다. 핸드폰에서 카톡으로 사진을 보낼 때 쓴다.
+ *
+ * 화면을 캡처하면 핸드폰 화면 해상도라 내용이 많을 때 글자가 뭉개진다.
+ * 여기서는 문서를 원래 폭으로 펼쳐 2~3배 크기로 직접 그린다. 둘레에 흰 여백을 둔다.
+ * 아이폰은 캔버스가 너무 크면 빈 그림이 나와서 긴 변 4,000px·약 1,200만 화소 안으로 배율을 맞춘다.
+ * @param {HTMLElement} element
+ * @returns {Promise<Blob>}
+ */
+export const makeFittedImage = async (element, { maxScale = 3, paddingPx = 28 } = {}) => {
+  const { width } = naturalSizeOf(element);
+  element.style.setProperty('--print-fit-width', `${width}px`);
+  element.classList.add('print-fit-capture');
+  try {
+    const height = Math.ceil(element.scrollHeight);
+    const w = width + paddingPx * 2;
+    const h = height + paddingPx * 2;
+    const scale = Math.max(1, Math.min(maxScale, 4000 / Math.max(w, h), Math.sqrt(12e6 / (w * h))));
+    const shot = await html2canvas(element, { scale, useCORS: true, width, windowWidth: width, backgroundColor: '#ffffff' });
+    const out = document.createElement('canvas');
+    out.width = Math.round(w * scale);
+    out.height = Math.round(h * scale);
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(shot, Math.round(paddingPx * scale), Math.round(paddingPx * scale));
+    return await new Promise((resolve, reject) => out.toBlob((b) => (b ? resolve(b) : reject(new Error('사진을 만들지 못했습니다.'))), 'image/png'));
   } finally {
     element.classList.remove('print-fit-capture');
     element.style.removeProperty('--print-fit-width');

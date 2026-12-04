@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { printFitted, makeFittedPdf, PRINT_MARGIN_MM } from '../../utils/printFit.js';
+import { printFitted, makeFittedPdf, makeFittedImage, PRINT_MARGIN_MM } from '../../utils/printFit.js';
 import usePhoneFit, { phoneFitStyles } from '../../utils/usePhoneFit.js';
 import { Sparkles, Save, ArrowRight, UserPlus, Users, Car, Coins, Settings, HelpCircle, CheckCircle, Plus, Trash2, FolderOpen, X, Search, List, Edit, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatCustomerName, cleanSpecValue, extractQuoteVehicleDetail } from '../../utils/format.js';
@@ -1217,6 +1217,63 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
    * 내려받은 파일과 같은 PDF를 계약자 폴더에도 남긴다.
    */
   const [pdfMaking, setPdfMaking] = useState(false);
+  // 사진으로 받기: 만든 사진을 미리 보여 주고 [사진 저장·카톡 보내기]로 내보낸다
+  const [imageShot, setImageShot] = useState(null); // { url, file }
+  const [imageMaking, setImageMaking] = useState(false);
+  const isInAppBrowser = () => /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent);
+
+  /**
+   * 견적서를 고해상도 사진(PNG)으로 받는다. 핸드폰 화면 캡처는 글자가 뭉개져서 문서를 직접 크게 그린다.
+   * 카카오톡 안 브라우저는 사진 저장이 안 돼서 서버 주소를 사파리로 열어 길게 눌러 저장하게 한다.
+   */
+  const downloadSheetImage = async (fileName) => {
+    if (imageMaking) return;
+    const { element } = sheetPrintSetup();
+    if (!element) { showToast('견적서 화면을 찾지 못했습니다.', 'error'); return; }
+    setImageMaking(true);
+    try {
+      const blob = await withoutPhoneZoom(() => makeFittedImage(element));
+      const file = new File([blob], `${fileName}.png`, { type: 'image/png' });
+      if (isInAppBrowser()) {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('fileName', fileName);
+        const res = await fetch(`${API_HOST}/api/pdf-links`, { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.message || '사진 주소를 만들지 못했습니다.');
+        const link = `${API_HOST || window.location.origin}${data.path}`;
+        window.location.href = /KAKAOTALK/i.test(navigator.userAgent)
+          ? `kakaotalk://web/openExternal?url=${encodeURIComponent(link)}`
+          : link;
+        return;
+      }
+      setImageShot({ url: URL.createObjectURL(blob), file });
+    } catch (err) {
+      console.error('[견적서 사진 받기]', err);
+      showToast(err.message || '사진을 만들지 못했습니다.', 'error');
+    } finally {
+      setImageMaking(false);
+    }
+  };
+  const closeImageShot = () => {
+    if (imageShot?.url) URL.revokeObjectURL(imageShot.url);
+    setImageShot(null);
+  };
+  const shareImageShot = async () => {
+    try {
+      await navigator.share({ files: [imageShot.file], title: imageShot.file.name });
+    } catch (err) {
+      if (err?.name !== 'AbortError') showToast('공유하지 못했습니다. 사진을 길게 눌러 저장해 주세요.', 'warning');
+    }
+  };
+  const saveImageShotFile = () => {
+    const a = document.createElement('a');
+    a.href = imageShot.url;
+    a.download = imageShot.file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
   const downloadSheetPdf = async (fileName) => {
     if (pdfMaking) return;
     setPdfMaking(true);
@@ -3976,6 +4033,48 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
           >
             {pdfMaking ? 'PDF 만드는 중…' : 'PDF 파일 받기 (핸드폰)'}
           </button>
+          <button
+            type="button"
+            disabled={imageMaking}
+            onClick={() => downloadSheetImage(printFormType === 'comparison'
+              ? `비교견적서_${displayCustomerName}_${todayDateStr}`
+              : `견적서_${displayCustomerName}_${todayDateStr}`)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '0.4rem', background: '#fff', color: '#ad885c',
+              border: '1.5px solid #ad885c', padding: '0.55rem 1.1rem', borderRadius: '8px', fontWeight: '700',
+              cursor: imageMaking ? 'wait' : 'pointer', opacity: imageMaking ? 0.6 : 1
+            }}
+          >
+            {imageMaking ? '사진 만드는 중…' : '사진으로 받기'}
+          </button>
+          {imageShot && createPortal(
+            <div
+              onClick={closeImageShot}
+              style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'rgba(15,23,42,0.85)', display: 'flex', flexDirection: 'column', padding: '12px', gap: '10px' }}
+            >
+              <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                {typeof navigator.canShare === 'function' && navigator.canShare({ files: [imageShot.file] }) && (
+                  <button type="button" onClick={shareImageShot}
+                    style={{ background: '#ad885c', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.6rem 1rem', fontWeight: 800 }}>
+                    사진 저장 · 카톡 보내기
+                  </button>
+                )}
+                <button type="button" onClick={saveImageShotFile}
+                  style={{ background: '#fff', color: '#111e38', border: 'none', borderRadius: '8px', padding: '0.6rem 1rem', fontWeight: 700 }}>
+                  파일로 내려받기
+                </button>
+                <button type="button" onClick={closeImageShot}
+                  style={{ marginLeft: 'auto', background: 'transparent', color: '#fff', border: '1px solid #fff', borderRadius: '8px', padding: '0.55rem 0.9rem', fontWeight: 700 }}>
+                  닫기
+                </button>
+              </div>
+              <div style={{ color: '#e2e8f0', fontSize: '0.8rem' }}>사진을 길게 눌러도 '사진 앱에 저장'할 수 있습니다. 두 손가락으로 벌리면 크게 볼 수 있습니다.</div>
+              <div onClick={(e) => e.stopPropagation()} style={{ flex: 1, overflow: 'auto', background: '#fff', borderRadius: '8px' }}>
+                <img src={imageShot.url} alt={imageShot.file.name} style={{ width: '100%', height: 'auto', display: 'block' }} />
+              </div>
+            </div>,
+            document.body
+          )}
           </div>
         </div>
 

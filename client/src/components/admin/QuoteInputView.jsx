@@ -4423,7 +4423,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                     <td className="row-header" style={{ background: '#f9f8f6', borderRight: '1px solid #ad885c' }}>인수가</td>
                     {displaySelectedOptions.map(({ opt, calc }, idx) => (
                       <td key={idx} style={getCellStyles(idx, true, opt.returnOnly ? { textAlign: 'center', fontWeight: '700', color: '#b45309' } : {})}>
-                        {opt.returnOnly ? '만기 반납 (인수 불가)' : toCommaString(calc.takeoverPrice)}
+                        {opt.returnOnly ? '만기 반납' : toCommaString(calc.takeoverPrice)}
                       </td>
                     ))}
                     <td style={{ background: '#f9f8f6', textAlign: 'center', color: '#94a3b8' }}>-</td>

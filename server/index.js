@@ -32,6 +32,7 @@ import excelSyncRoutes from './routes/excelSyncRoutes.js';
 import { templateRouter as contractTemplateRoutes, documentRouter as contractDocumentRoutes } from './routes/contractDocumentRoutes.js';
 import deliveryDocsRoutes from './routes/deliveryDocsRoutes.js';
 import documentRoutes from './routes/documentRoutes.js';
+import pdfLinkRoutes from './routes/pdfLinkRoutes.js';
 import { runExcelAutoSync, isExcelAutoSyncEnabled } from './utils/excelAutoSync.js';
 
 // Load environment variables
@@ -249,6 +250,8 @@ app.use('/api/contract-templates', protect, contractTemplateRoutes);
 app.use('/api/contract-documents', protect, contractDocumentRoutes);
 app.use('/api/delivery-docs', protect, deliveryDocsRoutes);
 app.use('/api/documents', protect, documentRoutes);
+// 로그인은 올릴 때만 본다. 받는 주소는 바깥 브라우저에서 열려 로그인 정보가 없다(routes/pdfLinkRoutes.js)
+app.use('/api/pdf-links', pdfLinkRoutes);
 
 // Client-side routing: any non-/api request falls through to the SPA entry point
 if (serveClient) {

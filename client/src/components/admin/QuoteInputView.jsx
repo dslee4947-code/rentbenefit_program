@@ -1224,6 +1224,24 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
       const saved = saveQuoteRecord({ silent: true });
       const blob = await makeSheetPdf();
       if (!blob) throw new Error('견적서 화면을 찾지 못했습니다.');
+
+      // 카카오톡·네이버 같은 앱 안 브라우저는 화면에서 만든 파일을 받지 못하고 404 빈 화면을 띄운다.
+      // 그때는 서버에 올려 30분짜리 주소를 받고, 카카오톡이면 사파리·크롬(바깥 브라우저)으로 연다.
+      if (/KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps/i.test(navigator.userAgent)) {
+        const fd = new FormData();
+        fd.append('file', blob, 'quote.pdf');
+        fd.append('fileName', fileName);
+        const res = await fetch(`${API_HOST}/api/pdf-links`, { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.message || 'PDF 주소를 만들지 못했습니다.');
+        const link = `${API_HOST || window.location.origin}${data.path}`;
+        saved.then((result) => { if (result?.savedQuote?._id) archiveQuotePdf(result.savedQuote._id, blob); });
+        window.location.href = /KAKAOTALK/i.test(navigator.userAgent)
+          ? `kakaotalk://web/openExternal?url=${encodeURIComponent(link)}`
+          : link;
+        return;
+      }
+
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

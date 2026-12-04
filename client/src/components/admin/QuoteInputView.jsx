@@ -1225,17 +1225,21 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
       const blob = await makeSheetPdf();
       if (!blob) throw new Error('견적서 화면을 찾지 못했습니다.');
 
-      // 카카오톡·네이버 같은 앱 안 브라우저는 화면에서 만든 파일을 받지 못하고 404 빈 화면을 띄운다.
-      // 그때는 서버에 올려 30분짜리 주소를 받고, 카카오톡이면 사파리·크롬(바깥 브라우저)으로 연다.
-      if (/KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps/i.test(navigator.userAgent)) {
+      // 핸드폰은 화면에서 만든 파일(blob)을 받으면 미리보기만 뜨고 공유하면 쓸모없는 주소만 넘어간다.
+      // 카카오톡 같은 앱 안 브라우저는 아예 404 빈 화면을 띄운다.
+      // 그래서 핸드폰이면 서버에 올려 30분짜리 '내려받기' 주소를 받아 연다 → 파일 앱에 진짜 PDF 파일로 저장된다.
+      // 카카오톡이면 그 주소를 사파리·크롬(바깥 브라우저)으로 연다.
+      if (/iPhone|iPad|iPod|Android|KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent)) {
         const fd = new FormData();
         fd.append('file', blob, 'quote.pdf');
         fd.append('fileName', fileName);
         const res = await fetch(`${API_HOST}/api/pdf-links`, { method: 'POST', body: fd });
         const data = await res.json();
         if (!data.success) throw new Error(data.message || 'PDF 주소를 만들지 못했습니다.');
-        const link = `${API_HOST || window.location.origin}${data.path}`;
-        saved.then((result) => { if (result?.savedQuote?._id) archiveQuotePdf(result.savedQuote._id, blob); });
+        const link = `${API_HOST || window.location.origin}${data.path}?download=1`;
+        // 페이지를 떠나기 전에 계약자 폴더 보관까지 끝낸다(떠나면 보관이 끊긴다)
+        const result = await saved;
+        if (result?.savedQuote?._id) await archiveQuotePdf(result.savedQuote._id, blob);
         window.location.href = /KAKAOTALK/i.test(navigator.userAgent)
           ? `kakaotalk://web/openExternal?url=${encodeURIComponent(link)}`
           : link;

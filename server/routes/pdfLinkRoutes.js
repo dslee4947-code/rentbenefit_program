@@ -38,7 +38,7 @@ router.get('/:token', async (req, res) => {
   const link = /^[0-9a-f]{48}$/.test(req.params.token) ? await PdfLink.findOne({ token: req.params.token }) : null;
   if (!link) return res.status(404).send('링크가 만료되었습니다. 프로그램에서 [PDF 파일 받기]를 다시 눌러 주세요.');
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `inline; filename="document.pdf"; filename*=UTF-8''${encodeURIComponent(link.fileName)}`);
+  res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="document.pdf"; filename*=UTF-8''${encodeURIComponent(link.fileName)}`);
   res.setHeader('Cache-Control', 'private, no-store');
   res.send(link.data);
 });

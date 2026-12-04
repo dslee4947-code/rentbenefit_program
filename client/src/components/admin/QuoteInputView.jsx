@@ -186,6 +186,8 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
   // 비교 견적서 '특이사항' 입력 방식.
   // false = 안별로 따로 입력, true = 안 구분 없이 하나로 입력하고 표에서는 칸을 가로로 병합해 표시
   const [isSpecialNoteMerged, setIsSpecialNoteMerged] = useState(false);
+  // 특이사항을 차종별로 한 칸씩 쓸지(통합이 아닐 때만). 내용은 차량마다 veh.specialNote에 둔다
+  const [isSpecialNoteByVehicle, setIsSpecialNoteByVehicle] = useState(false);
   const [mergedSpecialNote, setMergedSpecialNote] = useState('');
 
   // Helper to create a new vehicle structure
@@ -320,6 +322,10 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
       const updatedOptions = v.options.map(opt => opt.id === optionId ? { ...opt, ...fields } : opt);
       return { ...v, options: updatedOptions };
     }));
+  };
+
+  const updateVehicleById = (vehicleId, fields) => {
+    setVehicles(prev => prev.map(v => (v.id === vehicleId ? { ...v, ...fields } : v)));
   };
 
   const updateActiveVehicleOption = (optionId, fields) => {
@@ -574,6 +580,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
   const restoreDocumentLevelFields = (quote) => {
     setRentalRemark(quote.rentalRemark || '');
     setIsSpecialNoteMerged(!!quote.specialNoteMerged);
+    setIsSpecialNoteByVehicle(!!quote.specialNoteByVehicle);
     setMergedSpecialNote(quote.mergedSpecialNote || '');
     setEarlyTerminationRate(String(quote.terms?.earlyTerminationRate ?? 35));
     setLateInterestRate(String(quote.terms?.lateInterestRate ?? 25));
@@ -1101,6 +1108,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
           lateInterestRate: Number(lateInterestRate) || 25
         },
         specialNoteMerged: isSpecialNoteMerged,
+        specialNoteByVehicle: isSpecialNoteByVehicle,
         mergedSpecialNote,
         // 비교하던 차량 전체를 그대로 저장한다. 위의 vehicleModel/pricing은 대표 차량 1대 정보라
         // 이것이 없으면 3대를 비교한 견적을 다시 열었을 때 나머지 2대가 사라진다.
@@ -1399,6 +1407,14 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
         opt: options[0],
         calc: calculateOptionValues(options[0], activeVehicle)
       }];
+
+  // 특이사항 '차종별': 같은 차의 안 칸을 합쳐 차마다 한 칸으로 보여 준다
+  const noteVehicleGroups = [];
+  displaySelectedOptions.forEach((item, idx) => {
+    const last = noteVehicleGroups[noteVehicleGroups.length - 1];
+    if (last && last.veh.id === item.veh.id) last.span += 1;
+    else noteVehicleGroups.push({ veh: item.veh, span: 1, startIdx: idx });
+  });
 
   const selectedCompanyInfo = (partyType === '법인' && selectedCustomer && selectedCompanyId)
     ? (selectedCustomer.companies || []).find(a => a.companyId?._id === selectedCompanyId)?.companyId
@@ -3727,30 +3743,63 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                 <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   {isSpecialNoteMerged
                     ? '비교 견적서 맨 아래 줄의 칸을 합쳐서 한 번에 표시됩니다'
-                    : '비교 견적서 맨 아래 줄에 안별로 표시됩니다'}
+                    : isSpecialNoteByVehicle
+                      ? '비교 견적서 맨 아래 줄에 차종별로 한 칸씩 표시됩니다'
+                      : '비교 견적서 맨 아래 줄에 안별로 표시됩니다'}
                 </span>
-                <label style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.3rem',
-                  marginLeft: 'auto',
-                  fontSize: '0.78rem',
-                  fontWeight: '700',
-                  color: isSpecialNoteMerged ? 'var(--primary)' : 'var(--text-muted)',
-                  cursor: 'pointer',
-                  userSelect: 'none'
-                }}>
-                  <input
-                    type="checkbox"
-                    checked={isSpecialNoteMerged}
-                    onChange={(e) => setIsSpecialNoteMerged(e.target.checked)}
-                    style={{ cursor: 'pointer' }}
-                  />
-                  통합
-                </label>
+                <div style={{ display: 'flex', gap: '0.25rem', marginLeft: 'auto' }}>
+                  {[['merged', '통합'], ['vehicle', '차종별'], ['option', '안별']].map(([mode, label]) => {
+                    const on = mode === 'merged' ? isSpecialNoteMerged
+                      : mode === 'vehicle' ? (!isSpecialNoteMerged && isSpecialNoteByVehicle)
+                        : (!isSpecialNoteMerged && !isSpecialNoteByVehicle);
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => { setIsSpecialNoteMerged(mode === 'merged'); setIsSpecialNoteByVehicle(mode === 'vehicle'); }}
+                        style={{
+                          padding: '0.2rem 0.6rem', borderRadius: '5px', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer',
+                          border: on ? 'none' : '1px solid var(--border-color)',
+                          background: on ? 'var(--primary)' : '#fff', color: on ? '#fff' : 'var(--text-muted)'
+                        }}
+                      >{label}</button>
+                    );
+                  })}
+                </div>
               </div>
 
-              {isSpecialNoteMerged ? (
+              {!isSpecialNoteMerged && isSpecialNoteByVehicle ? (
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: `repeat(${Math.max(1, Math.min(noteVehicleGroups.length, 3))}, 1fr)`,
+                  gap: '0.7rem'
+                }}>
+                  {noteVehicleGroups.map(({ veh }) => (
+                    <div key={veh.id}>
+                      <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                        {veh.carModel || '차종 미입력'}
+                      </label>
+                      <textarea
+                        rows={6}
+                        value={veh.specialNote || ''}
+                        placeholder="이 차의 특이사항 (연식, 주행거리, 색상, 신차가격 등)"
+                        onChange={(e) => updateVehicleById(veh.id, { specialNote: e.target.value })}
+                        style={{
+                          width: '100%',
+                          padding: '0.5rem 0.6rem',
+                          borderRadius: '6px',
+                          border: '1px solid var(--border-color)',
+                          background: 'var(--bg-main)',
+                          color: 'var(--text-bright)',
+                          fontSize: '0.82rem',
+                          fontFamily: 'inherit',
+                          resize: 'vertical'
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : isSpecialNoteMerged ? (
                 <textarea
                   rows={3}
                   value={mergedSpecialNote}
@@ -4331,6 +4380,12 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                       >
                         {mergedSpecialNote.trim() ? mergedSpecialNote : '-'}
                       </td>
+                    ) : isSpecialNoteByVehicle ? (
+                      noteVehicleGroups.map(({ veh, span, startIdx }) => (
+                        <td key={veh.id} colSpan={span} style={getCellStyles(startIdx, false, { verticalAlign: 'top', whiteSpace: 'pre-wrap', lineHeight: '1.35', textAlign: 'left', borderRight: '1px solid #ad885c' })}>
+                          {veh.specialNote?.trim() ? veh.specialNote : '-'}
+                        </td>
+                      ))
                     ) : (
                       displaySelectedOptions.map(({ opt }, idx) => (
                         <td key={idx} style={getCellStyles(idx, false, { verticalAlign: 'top', whiteSpace: 'pre-wrap', lineHeight: '1.35', textAlign: 'left' })}>

@@ -84,6 +84,7 @@ export const createQuote = async (req, res) => {
       monthlyEstimates,
       rentalRemark,
       specialNoteMerged,
+      specialNoteByVehicle,
       mergedSpecialNote,
       comparisonVehicles,
       activeVehicleId,
@@ -168,6 +169,7 @@ export const createQuote = async (req, res) => {
       monthlyEstimates,
       rentalRemark,
       specialNoteMerged,
+      specialNoteByVehicle,
       mergedSpecialNote,
       comparisonVehicles,
       activeVehicleId,
@@ -216,6 +218,7 @@ export const updateQuote = async (req, res) => {
       monthlyEstimates,
       rentalRemark,
       specialNoteMerged,
+      specialNoteByVehicle,
       mergedSpecialNote,
       comparisonVehicles,
       activeVehicleId,
@@ -249,6 +252,7 @@ export const updateQuote = async (req, res) => {
     // 빈 문자열로 지우는 것도 유효한 수정이므로 undefined일 때만 기존 값을 유지한다
     if (rentalRemark !== undefined) quote.rentalRemark = rentalRemark;
     if (specialNoteMerged !== undefined) quote.specialNoteMerged = specialNoteMerged;
+    if (specialNoteByVehicle !== undefined) quote.specialNoteByVehicle = specialNoteByVehicle;
     if (mergedSpecialNote !== undefined) quote.mergedSpecialNote = mergedSpecialNote;
     if (comparisonVehicles !== undefined) {
       quote.comparisonVehicles = comparisonVehicles;

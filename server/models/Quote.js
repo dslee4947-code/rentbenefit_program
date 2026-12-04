@@ -68,6 +68,8 @@ const QuoteSchema = new Schema({
   // 비교 견적서 '특이사항'을 안별로 나누지 않고 하나로 합쳐 표시할지 여부.
   // true면 표에서 안별 칸을 가로로 병합하고 mergedSpecialNote 하나만 보여준다.
   specialNoteMerged: { type: Boolean, default: false },
+  // 통합이 아닐 때 차종별로 한 칸씩(차량마다 comparisonVehicles[].specialNote) 보여 줄지 여부
+  specialNoteByVehicle: { type: Boolean, default: false },
   mergedSpecialNote: String,
 
   // 견적 작성 화면에서 비교하던 차량 전체의 스냅샷.

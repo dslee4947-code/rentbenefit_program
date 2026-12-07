@@ -21,116 +21,11 @@ import { calculateVehicleProfit } from '../utils/vehicleProfit.js';
 import { getMaintenanceRates } from '../utils/maintenanceRates.js';
 import { excelCellDate } from '../utils/excelDate.js';
 import VehicleLedger from '../models/VehicleLedger.js';
+import { adoptLedgerForCode } from './ledgerController.js';
+import { vehicleCodeFor } from '../utils/vehicleCode.js';
 
-const carModelEngMap = {
-  '카니발': 'Carnival',
-  '쏘나타': 'Sonata',
-  '소나타': 'Sonata',
-  '그랜저': 'Grandeur',
-  '그랜져': 'Grandeur',
-  '아반떼': 'Avante',
-  '아반테': 'Avante',
-  '레이': 'Ray',
-  '스타리아': 'Staria',
-  '캐스퍼': 'Casper',
-  '스포티지': 'Sportage',
-  '쏘렌토': 'Sorento',
-  '소렌토': 'Sorento',
-  '투싼': 'Tucson',
-  '싼타페': 'Santafe',
-  '산타페': 'Santafe',
-  '코나': 'Kona',
-  '팰리세이드': 'Palisade',
-  '아이오닉': 'Ioniq',
-  '봉고': 'Bongo',
-  '포터': 'Porter',
-  '벤츠': 'Benz',
-  'benz': 'Benz',
-  '비엠더블유': 'BMW',
-  'bmw': 'BMW',
-  '아우디': 'Audi',
-  '볼보': 'Volvo',
-  '렉서스': 'Lexus',
-  '토요타': 'Toyota',
-  '도요타': 'Toyota',
-  '혼다': 'Honda',
-  '포드': 'Ford',
-  '지프': 'Jeep',
-  '테슬라': 'Tesla',
-  '모닝': 'Morning',
-  '셀토스': 'Seltos',
-  '니로': 'Niro',
-  'K3': 'K3',
-  'K5': 'K5',
-  'K7': 'K7',
-  'K8': 'K8',
-  'K9': 'K9',
-  'SM3': 'SM3',
-  'SM5': 'SM5',
-  'SM6': 'SM6',
-  'QM3': 'QM3',
-  'QM6': 'QM6',
-  'XM3': 'XM3',
-  '제네시스': 'Genesis',
-  'genesis': 'Genesis'
-};
-
-const getCarCodePrefix = (carModel) => {
-  if (!carModel) return 'CAR';
-
-  const cleaned = carModel.trim();
-
-  for (const [kr, eng] of Object.entries(carModelEngMap)) {
-    if (cleaned.toLowerCase().includes(kr.toLowerCase())) {
-      return eng.substring(0, 3).toUpperCase();
-    }
-  }
-
-  const englishWords = cleaned.split(/\s+/).filter(word => /^[A-Za-z0-9]+$/.test(word));
-  if (englishWords.length > 0) {
-    const wordWithLetters = englishWords.find(word => /[A-Za-z]/.test(word));
-    if (wordWithLetters) {
-      return wordWithLetters.substring(0, 3).toUpperCase();
-    }
-    return englishWords[0].substring(0, 3).toUpperCase();
-  }
-
-  const englishOnly = cleaned.replace(/[^A-Za-z]/g, '');
-  if (englishOnly.length >= 3) {
-    return englishOnly.substring(0, 3).toUpperCase();
-  }
-
-  return 'CAR';
-};
-
-// carModel 기준으로 "GRA-001" 같은 차량 코드를 자동 생성한다.
-const generateVehicleCode = async (carModel, currentCode) => {
-  const prefix = getCarCodePrefix(carModel);
-
-  const prefixRegex = new RegExp(`^${prefix}-\\d+$`, 'i');
-  if (currentCode && prefixRegex.test(String(currentCode).trim())) {
-    return String(currentCode).trim();
-  }
-
-  const searchRegex = new RegExp(`^${prefix}-\\d+$`, 'i');
-  const existingVehicles = await Vehicle.find({ code: searchRegex }).lean();
-
-  let maxSeq = 0;
-  existingVehicles.forEach(v => {
-    if (v.code) {
-      const parts = v.code.split('-');
-      if (parts.length === 2) {
-        const seq = parseInt(parts[1], 10);
-        if (!isNaN(seq) && seq > maxSeq) {
-          maxSeq = seq;
-        }
-      }
-    }
-  });
-
-  const nextSeq = String(maxSeq + 1).padStart(3, '0');
-  return `${prefix}-${nextSeq}`;
-};
+// 차량 코드(Ray-056, Tesla-004)는 엑셀 갑지 시트 이름과 같은 규칙으로 만든다. 지금 코드가 규칙에 맞으면 그대로 둔다
+const generateVehicleCode = (carModel, currentCode) => vehicleCodeFor(carModel, currentCode);
 
 /**
  * 저장이 끝난 차량의 이익금·이익률을 다시 계산해 넣는다.
@@ -487,6 +382,19 @@ export const updateVehicle = async (req, res) => {
       req.body.code = await generateVehicleCode(req.body.carModel, vehicle.code);
     }
 
+    // 코드를 바꾸면 원장(갑지) 이름도 따라간다. 같은 이름의 엑셀 시트 원장이 먼저 있으면 그 원장을 이 차에 붙인다
+    const newCode = req.body.code !== undefined ? String(req.body.code || '').trim() : '';
+    const codeChanged = Boolean(newCode) && newCode !== String(vehicle.code || '').trim();
+    if (codeChanged) {
+      req.body.code = newCode;
+      const sameCode = await Vehicle.findOne({ code: newCode, _id: { $ne: vehicle._id } }).select('_id').lean();
+      if (sameCode) {
+        return res.status(400).json({ success: false, message: `코드 ${newCode}은(는) 이미 다른 차량이 쓰고 있습니다.` });
+      }
+      const check = await adoptLedgerForCode(vehicle, newCode, { dryRun: true });
+      if (check.error) return res.status(400).json({ success: false, message: check.error });
+    }
+
     await applyCompanyLinkToBody(req.body);
     // 단기렌트(대차 차량)는 계약사·대표자가 우리 회사로 고정이다
     await applyAccidentRentalParty(req.body);
@@ -512,6 +420,22 @@ export const updateVehicle = async (req, res) => {
         });
       } catch (err) {
         console.error(`[차량번호 변경] ${vehicle._id}: 원장 번호를 바꾸지 못했습니다 - ${err.message}`);
+      }
+    }
+    let ledgerLink = null;
+    if (codeChanged) {
+      try {
+        const saved = await Vehicle.findById(vehicle._id).lean();
+        ledgerLink = await adoptLedgerForCode(saved, newCode);
+        if (ledgerLink.action && ledgerLink.action !== 'none') {
+          logActivity({
+            req, dept: '차량관리부', action: ACTIONS.VEHICLE_STATUS_CHANGE, target: { model: 'Vehicle', id: vehicle._id },
+            summary: `${vehicle.carModel || ''} 코드 변경 ${vehicle.code || '-'} → ${newCode} · 원장 ${ledgerLink.action === 'adopted' ? `엑셀 원장 ${newCode} 연결` : '이름 변경'}`.replace(/\s+/g, ' ')
+          });
+        }
+      } catch (err) {
+        console.error(`[코드 변경] ${vehicle._id}: 원장을 맞추지 못했습니다 - ${err.message}`);
+        ledgerLink = { error: err.message };
       }
     }
     // 이익금·이익률(회사수수료)은 저장된 값으로 다시 계산한다
@@ -574,7 +498,8 @@ export const updateVehicle = async (req, res) => {
       success: true,
       vehicle: updatedVehicle,
       billingWarning,
-      message: `차량 정보가 업데이트되었습니다.${billingMessage}`
+      ledgerLink,
+      message: `차량 정보가 업데이트되었습니다.${billingMessage}${ledgerLink?.action === 'adopted' ? ` (엑셀 원장 ${ledgerLink.ledgerNo}을(를) 이 차에 연결했습니다)` : ''}`
     });
   } catch (error) {
     console.error('Error updating vehicle:', error);

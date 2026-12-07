@@ -308,6 +308,44 @@ const readSheets = (files) => {
  *   beforeWrite: 쓰기 직전에 지금 원장 전체를 넘겨받아 백업한다. 실패하면 쓰지 않는다.
  * @returns {Promise<object>} 결과 요약(고친 갑지, 새 갑지, 검산 불일치 등)
  */
+/**
+ * 차 없이 들어와 있는 엑셀 원장(차량미배정)을 차량번호가 같은 차에 붙인다.
+ *
+ * 계약 등록 때 프로그램이 그 차 이름(Y-001 등)으로 빈 원장을 먼저 만들면, 엑셀 시트(Tesla-002)는 차를 못 찾고
+ * 따로 떠 있었다(2026-12-07 서진디자인 테슬라). 차에 붙은 원장이 비어 있을 때만 그 빈 원장을 지우고 엑셀 원장을 붙인다.
+ * 차 코드도 시트 이름으로 바꿔 다음부터는 이름으로 바로 이어지게 한다. 줄이 있는 원장끼리는 건드리지 않는다.
+ * @returns {Promise<string[]>} "시트 -> 차(옛 코드)" 목록
+ */
+const adoptSheetsByPlate = async (sheets, byPlate, { dryRun }) => {
+  const done = [];
+  const names = sheets.filter((s) => !s.common && plateKey(s.header.plateNo)).map((s) => s.ledgerNo);
+  if (!names.length) return done;
+  const floating = await VehicleLedger.find({ ledgerNo: { $in: names }, vehicle: null, status: { $ne: '보류' } })
+    .select('ledgerNo header.plateNo status').lean();
+  for (const ledger of floating) {
+    const vehicle = byPlate.get(plateKey(ledger.header?.plateNo));
+    if (!vehicle || vehicle === 'AMBIGUOUS') continue;
+    const current = await VehicleLedger.findOne({ vehicle: vehicle._id }).select('ledgerNo entries').lean();
+    if (current?.entries?.length) continue;
+    const codeTaken = await Vehicle.exists({ code: ledger.ledgerNo, _id: { $ne: vehicle._id } });
+    done.push(`${ledger.ledgerNo} -> ${vehicle.code || vehicle.plateNo}${current ? ` (빈 원장 ${current.ledgerNo} 정리)` : ''}`);
+    if (dryRun) continue;
+    if (current) await VehicleLedger.deleteOne({ _id: current._id, entries: { $size: 0 } });
+    const contract = vehicle.contract ? await Contract.findById(vehicle.contract).select('customer companyId').lean() : null;
+    await VehicleLedger.updateOne({ _id: ledger._id }, {
+      $set: {
+        vehicle: vehicle._id,
+        contract: vehicle.contract || null,
+        company: contract?.companyId || vehicle.company || null,
+        customer: contract?.customer || null,
+        status: ledger.status === '차량미배정' ? (vehicle.status === '거래완료' ? '거래완료' : '운용중') : ledger.status
+      }
+    });
+    if (!codeTaken) await Vehicle.updateOne({ _id: vehicle._id }, { $set: { code: ledger.ledgerNo } });
+  }
+  return done;
+};
+
 export const importLedgersFromExcel = async (files, { dryRun = false, beforeWrite } = {}) => {
   const missing = LEDGER_FILE_KINDS.filter((k) => !files.some((f) => f.kind === k));
   if (missing.length) throw new Error(`정산 리스트 엑셀이 빠졌습니다: ${missing.join(', ')}`);
@@ -475,6 +513,8 @@ export const importLedgersFromExcel = async (files, { dryRun = false, beforeWrit
       });
     }
   }
+
+  stats.adopted = await adoptSheetsByPlate(sheets, byPlate, { dryRun });
 
   // 엑셀에 없는 기존 갑지는 지우지 않고 그대로 둔다(시트를 실수로 지웠을 때 원장까지 사라지지 않게)
   stats.untouched = existingAll.filter((l) => !seen.has(l.ledgerNo)).map((l) => l.ledgerNo);

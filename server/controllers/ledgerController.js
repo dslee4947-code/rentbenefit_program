@@ -722,35 +722,72 @@ export const linkVehicle = async (req, res) => {
       return res.status(400).json({ message: `이 차량은 이미 갑지 ${already.ledgerNo}에 연결되어 있습니다.` });
     }
 
-    const contract = vehicle.contract ? await Contract.findById(vehicle.contract).lean() : null;
-    const companyId = contract?.companyId || vehicle.company || null;
-    const company = companyId ? await Company.findById(companyId).select('name').lean() : null;
-    const customer = contract?.customer
-      ? await Customer.findById(contract.customer).select('name surname givenName').lean()
-      : null;
-
-    ledger.vehicle = vehicle._id;
-    if (contract) ledger.contract = contract._id;
-    if (companyId) ledger.company = companyId;
-    if (contract?.customer) ledger.customer = contract.customer;
-    // 단기렌트 차량을 이어 붙였으면 갑지 성격도 그때 정해진다
-    const kind = resolveKind(vehicle);
-    ledger.ledgerType = kind.ledgerType;
-    if (ledger.status === '차량미배정') ledger.status = kind.status;
-
-    // 차량이 붙으면서 새로 알게 된 값만 채운다. 이미 적어 둔 값은 그대로 둔다.
-    const snapshot = buildSnapshot(vehicle, contract, company, customer);
-    fillBlanks(ledger.header, snapshot.header);
-    fillBlanks(ledger.terms, snapshot.terms);
-    if (snapshot.loan && !ledger.loan?.executed) ledger.loan = snapshot.loan;
-
-    await syncLedgerEntries(ledger);
-    await ledger.save();
-
+    await attachLedgerToVehicle(ledger, vehicle);
     res.json(withSummary(ledger));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
+};
+
+/** 갑지를 차에 붙이고, 차·계약에서 새로 알게 된 값만 채운다(이미 적힌 값은 그대로). 저장까지 한다 */
+const attachLedgerToVehicle = async (ledger, vehicle) => {
+  const contract = vehicle.contract ? await Contract.findById(vehicle.contract).lean() : null;
+  const companyId = contract?.companyId || vehicle.company || null;
+  const company = companyId ? await Company.findById(companyId).select('name').lean() : null;
+  const customer = contract?.customer
+    ? await Customer.findById(contract.customer).select('name surname givenName').lean()
+    : null;
+
+  ledger.vehicle = vehicle._id;
+  if (contract) ledger.contract = contract._id;
+  if (companyId) ledger.company = companyId;
+  if (contract?.customer) ledger.customer = contract.customer;
+  // 단기렌트 차량을 이어 붙였으면 갑지 성격도 그때 정해진다
+  const kind = resolveKind(vehicle);
+  ledger.ledgerType = kind.ledgerType;
+  if (ledger.status === '차량미배정') ledger.status = kind.status;
+
+  // 차량이 붙으면서 새로 알게 된 값만 채운다. 이미 적어 둔 값은 그대로 둔다.
+  const snapshot = buildSnapshot(vehicle, contract, company, customer);
+  fillBlanks(ledger.header, snapshot.header);
+  fillBlanks(ledger.terms, snapshot.terms);
+  if (snapshot.loan && !ledger.loan?.executed) ledger.loan = snapshot.loan;
+
+  await syncLedgerEntries(ledger);
+  await ledger.save();
+};
+
+/**
+ * 차량 코드를 바꿀 때 원장(갑지)도 그 이름으로 맞춘다(대표님 2026-12-07: 코드 = 엑셀 시트 이름이면 바로 이어지게).
+ *
+ *  - 그 이름의 갑지가 없으면: 이 차의 갑지 이름만 바꾼다.
+ *  - 그 이름의 갑지가 엑셀에서 먼저 들어와 차 없이 있으면(차량미배정): 그 갑지를 이 차에 붙인다.
+ *    계약 등록 때 프로그램이 만든 빈 갑지는 지운다. 빈 갑지에 줄이 있으면 둘 다 살아 있는 장부라 멈춘다.
+ *  - 그 이름의 갑지가 다른 차에 붙어 있으면 멈춘다.
+ * @param {object} vehicle 차량(lean 가능)
+ * @param {string} code 새 코드
+ * @param {{ dryRun?: boolean }} [options] dryRun이면 막히는지만 본다
+ * @returns {Promise<{ error?: string, action?: 'none'|'renamed'|'adopted', ledgerNo?: string }>}
+ */
+export const adoptLedgerForCode = async (vehicle, code, { dryRun = false } = {}) => {
+  const ledgerNo = String(code || '').trim();
+  if (!ledgerNo) return { action: 'none' };
+  const current = await VehicleLedger.findOne({ vehicle: vehicle._id });
+  const target = await VehicleLedger.findOne({ ledgerNo });
+  if (current && target && String(current._id) === String(target._id)) return { action: 'none', ledgerNo };
+  if (target?.vehicle) return { error: `원장 ${ledgerNo}은(는) 이미 다른 차량에 연결되어 있습니다.` };
+  if (target) {
+    if (current?.entries?.length) {
+      return { error: `이 차의 원장 ${current.ledgerNo}에 이미 ${current.entries.length}줄이 있고, 원장 ${ledgerNo}도 따로 있습니다. 두 원장을 손으로 합친 뒤 바꿔 주세요.` };
+    }
+    if (dryRun) return { action: 'adopted', ledgerNo };
+    if (current) await VehicleLedger.deleteOne({ _id: current._id, entries: { $size: 0 } });
+    await attachLedgerToVehicle(target, vehicle);
+    return { action: 'adopted', ledgerNo, removed: current?.ledgerNo };
+  }
+  if (!current) return { action: 'none' };
+  if (!dryRun) await VehicleLedger.updateOne({ _id: current._id }, { $set: { ledgerNo } });
+  return { action: 'renamed', ledgerNo, from: current.ledgerNo };
 };
 
 /**

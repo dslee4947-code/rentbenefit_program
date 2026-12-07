@@ -199,7 +199,7 @@ export const runExcelAutoSync = async ({ trigger = 'interval', dryRun = false, u
         at: result.at, trigger, ok: result.ok, message: result.message,
         ledger: result.ledger && {
           updated: result.ledger.updated.length, created: result.ledger.created, unchanged: result.ledger.unchanged.length,
-          mismatched: result.ledger.mismatched, plateConflict: result.ledger.plateConflict, skippedRows: result.ledger.skippedRows, unlinked: result.ledger.unlinked
+          mismatched: result.ledger.mismatched, plateConflict: result.ledger.plateConflict, skippedRows: result.ledger.skippedRows, unlinked: result.ledger.unlinked, adopted: result.ledger.adopted
         },
         companyBook: result.companyBook && { added: result.companyBook.added, removed: result.companyBook.removed, kept: result.companyBook.kept },
         errors: result.errors, waiting: result.waiting, unknownFiles: result.unknownFiles || []

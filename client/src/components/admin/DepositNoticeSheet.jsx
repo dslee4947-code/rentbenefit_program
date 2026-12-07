@@ -70,7 +70,7 @@ export default function DepositNoticeSheet({ item, innerRef }) {
           // 먼저 받은 돈(예: 테슬라 예약금)을 빼고 남은 돈을 입금 금액으로 보여 준다
           ...(prepaid ? [
             ['선입금', `- ${num(prepaid)}원${item.prepaidNote ? `  (${item.prepaidNote})` : ''}`],
-            ['입금하실 금액', `${num(item.due)}원`, true]
+            ['입금 금액', `${num(item.due)}원`, true]
           ] : [])
         ]} />
       </A4Page>

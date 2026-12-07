@@ -12,7 +12,7 @@ import {
   getEndDocFile, getSettlementInfo, saveFactEdits,
   getTakeoverForm, sendTakeoverGuide
 } from '../controllers/deliveryDocsController.js';
-import { getDepositNotices, sendDepositNotice } from '../controllers/depositNoticeController.js';
+import { getDepositNotices, sendDepositNotice, saveDepositPrepaid, getDepositNoticeDraft } from '../controllers/depositNoticeController.js';
 import { getReleaseReport, saveReleaseReport } from '../controllers/releaseReportController.js';
 import { checkWritePermission } from '../middleware/roleMiddleware.js';
 
@@ -33,6 +33,8 @@ router.get('/:contractId/release-report', getReleaseReport);
 router.put('/:contractId/release-report/:vehicleId', checkWritePermission, saveReleaseReport);
 router.put('/:contractId', checkWritePermission, saveDeliveryDocsInput);
 router.post('/:contractId/deposit-notice/send', checkWritePermission, upload.single('file'), sendDepositNotice);
+router.get('/:contractId/deposit-notice/draft', getDepositNoticeDraft);
+router.put('/:contractId/deposit-prepaid', checkWritePermission, saveDepositPrepaid);
 // 계약사실 증명원 · 상환스케쥴표 따로 만들어 저장 (장기렌트 청구서 > 계약사실 증명원, 고지서 운전자 변경)
 router.put('/:contractId/fact-edits', checkWritePermission, saveFactEdits);
 router.post('/:contractId/fact-docs', checkWritePermission, upload.single('file'), saveFactDoc);

@@ -37,6 +37,7 @@ const Rows = ({ rows }) => (
 export default function DepositNoticeSheet({ item, innerRef }) {
   if (!item) return null;
   const both = item.deposit > 0 && item.advancePayment > 0;
+  const prepaid = Number(item.prepaid) > 0 ? Number(item.prepaid) : 0;
   const cars = item.vehicles.map((v) => [v.carModel, v.plateNo].filter(Boolean).join(' ')).join(', ');
   return (
     <div ref={innerRef} className="print-fit" style={{ width: '794px', background: '#fff' }}>
@@ -63,9 +64,14 @@ export default function DepositNoticeSheet({ item, innerRef }) {
           ['은행', DEPOSIT_ACCOUNT.bankName],
           ['계좌번호', DEPOSIT_ACCOUNT.accountNo],
           ['예금주', '㈜렌트베네핏 신동일'],
-          ...(item.deposit > 0 ? [['보증금', `${num(item.deposit)}원`, !both]] : []),
-          ...(item.advancePayment > 0 ? [['선수금', `${num(item.advancePayment)}원`, !both]] : []),
-          ...(both ? [['합계', `${num(item.deposit + item.advancePayment)}원`, true]] : [])
+          ...(item.deposit > 0 ? [['보증금', `${num(item.deposit)}원`, !both && !prepaid]] : []),
+          ...(item.advancePayment > 0 ? [['선수금', `${num(item.advancePayment)}원`, !both && !prepaid]] : []),
+          ...(both && !prepaid ? [['합계', `${num(item.deposit + item.advancePayment)}원`, true]] : []),
+          // 먼저 받은 돈(예: 테슬라 예약금)을 빼고 남은 돈을 입금 금액으로 보여 준다
+          ...(prepaid ? [
+            ['선입금', `- ${num(prepaid)}원${item.prepaidNote ? `  (${item.prepaidNote})` : ''}`],
+            ['입금하실 금액', `${num(item.due)}원`, true]
+          ] : [])
         ]} />
       </A4Page>
     </div>

@@ -7,7 +7,7 @@ import '../models/Company.js';
 import '../models/Customer.js';
 import { recipientOf } from '../../shared/billingRecipient.js';
 import { saveDocument } from '../utils/documentStorageService.js';
-import { sendEndDocMail } from '../utils/mailService.js';
+import { sendEndDocMail, draftDocMail } from '../utils/mailService.js';
 import { noticeItemOf } from '../utils/depositNotice.js';
 import { stripHonorific } from '../utils/personName.js';
 import { kstYmd } from './deliveryDocsController.js';
@@ -46,7 +46,7 @@ const noticeItems = async (contracts) => {
   });
 };
 
-const CONTRACT_FIELDS = 'contractNo status contractDate pricing.deposit pricing.advancePayment vehicles companyId customer leaseCompany depositNotices docFolderName';
+const CONTRACT_FIELDS = 'contractNo status contractDate pricing.deposit pricing.advancePayment vehicles companyId customer leaseCompany depositNotices depositPrepaid docFolderName';
 const withParty = (query) => query.select(CONTRACT_FIELDS).populate('companyId', 'name billingEmail').populate('customer', 'name email').lean();
 
 /**
@@ -58,6 +58,66 @@ export const getDepositNotices = async (req, res) => {
     const contracts = await withParty(Contract.find({ status: { $nin: ['임시저장', '종료'] } }).sort({ contractDate: -1 }));
     const items = (await noticeItems(contracts)).filter((x) => x.deposit > 0 || x.advancePayment > 0);
     res.json({ success: true, items });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const won = (n) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
+
+/** 메일 양식에 넣는 값 */
+const mailValuesOf = (item, contract) => ({
+  계약자: item.partyName,
+  계약번호: contract.contractNo,
+  구분: item.label,
+  차량: item.vehicles.map((v) => [v.carModel, v.plateNo].filter(Boolean).join(' ')).join(', ') || '-'
+});
+
+/** 본문에 넣는 금액 줄. 먼저 받은 돈이 있으면 빼고 남은 돈을 적는다 */
+export const amountLinesOf = (item) => [
+  ...(item.deposit > 0 ? [`  · 보증금 : ${won(item.deposit)}`] : []),
+  ...(item.advancePayment > 0 ? [`  · 선수금 : ${won(item.advancePayment)}`] : []),
+  ...(item.prepaid > 0 ? [`  · 선입금${item.prepaidNote ? ` (${item.prepaidNote})` : ''} : -${won(item.prepaid)}`] : []),
+  `  · 입금하실 금액 : ${won(item.due)}`
+].join('\n');
+
+/** 금액 줄을 맺음말('다른 점이 있으시면…') 앞에 끼운다. 그런 문단이 없으면 끝에 붙인다 */
+export const withAmountLines = (body, item) => {
+  const paras = String(body || '').replace(/\r\n/g, '\n').split(/\n{2,}/);
+  const at = paras.findIndex((p) => /다른 점|회신/.test(p));
+  const block = amountLinesOf(item);
+  if (at < 0) paras.push(block);
+  else paras.splice(at, 0, block);
+  return paras.join('\n\n');
+};
+
+/**
+ * 먼저 받은 돈(선입금)을 적어 둔다. 0이면 지운다.
+ * @route PUT /api/delivery-docs/:contractId/deposit-prepaid { amount, note }
+ */
+export const saveDepositPrepaid = async (req, res) => {
+  try {
+    const amount = Math.max(0, Math.round(Number(String(req.body.amount ?? 0).replace(/[^\d.-]/g, '')) || 0));
+    const note = String(req.body.note || '').trim().slice(0, 60);
+    const contract = await Contract.findByIdAndUpdate(req.params.contractId, { $set: { depositPrepaid: { amount, note: amount ? note : '' } } }, { new: true });
+    if (!contract) return res.status(404).json({ success: false, message: '계약을 찾을 수 없습니다.' });
+    res.json({ success: true, message: amount ? `선입금 ${won(amount)}을 반영했습니다.` : '선입금을 지웠습니다.' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * 보내기 전 확인 창에 띄울 메일 제목·본문.
+ * @route GET /api/delivery-docs/:contractId/deposit-notice/draft
+ */
+export const getDepositNoticeDraft = async (req, res) => {
+  try {
+    const contract = await withParty(Contract.findById(req.params.contractId));
+    if (!contract) return res.status(404).json({ success: false, message: '계약을 찾을 수 없습니다.' });
+    const [item] = await noticeItems([contract]);
+    const draft = await draftDocMail({ templateKey: 'deposit-notice', values: mailValuesOf(item, contract) });
+    res.json({ success: true, item, to: item.to || '', subject: draft.subject, body: withAmountLines(draft.body, item), signature: draft.signature });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -75,7 +135,7 @@ export const sendDepositNotice = async (req, res) => {
     if (!req.file) return res.status(400).json({ success: false, message: 'PDF가 없습니다.' });
     const [item] = await noticeItems([contract]);
     if (!item.label) return res.status(400).json({ success: false, message: '이 계약에는 보증금·선수금이 없습니다.' });
-    if (Number(req.body.deposit) !== item.deposit || Number(req.body.advancePayment) !== item.advancePayment) {
+    if (Number(req.body.deposit) !== item.deposit || Number(req.body.advancePayment) !== item.advancePayment || Number(req.body.prepaid || 0) !== item.prepaid) {
       return res.status(409).json({ success: false, message: '화면을 연 뒤 금액이 바뀌었습니다. 새로고침 후 다시 보내 주세요.' });
     }
     const to = String(req.body.to || item.to || '').trim();
@@ -95,18 +155,17 @@ export const sendDepositNotice = async (req, res) => {
       templateKey: 'deposit-notice',
       fileName: saved.fileName,
       fileBuffer: req.file.buffer,
-      values: {
-        계약자: item.partyName,
-        계약번호: contract.contractNo,
-        구분: item.label,
-        차량: item.vehicles.map((v) => [v.carModel, v.plateNo].filter(Boolean).join(' ')).join(', ') || '-'
-      }
+      values: mailValuesOf(item, contract),
+      // 확인 창에서 담당자가 본(고친) 제목·본문 그대로. 없으면 양식에 금액 줄을 넣어 보낸다
+      mailSubject: req.body.mailSubject,
+      mailBody: String(req.body.mailBody || '').trim() ? req.body.mailBody : withAmountLines((await draftDocMail({ templateKey: 'deposit-notice', values: mailValuesOf(item, contract) })).body, item)
     });
     await Contract.updateOne({ _id: contract._id }, {
       $push: {
         depositNotices: {
           deposit: item.deposit,
           advancePayment: item.advancePayment,
+          prepaid: item.prepaid,
           fileName: saved.fileName,
           savedPath: saved.localPath,
           sentAt: new Date(),

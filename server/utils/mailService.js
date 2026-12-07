@@ -173,11 +173,13 @@ export const sendFineNoticeMail = async ({ to, cc, fileName, fileBuffer, values 
  * @param {Buffer} params.fileBuffer PDF
  * @param {object} [params.values] 치환 값 (양식에 적힌 {{계약자}} {{계약번호}} {{차량번호}} 등)
  */
-export const sendEndDocMail = async ({ to, templateKey, fileName, fileBuffer, values = {} }) => {
+export const sendEndDocMail = async ({ to, templateKey, fileName, fileBuffer, values = {}, mailSubject, mailBody }) => {
   return sendTemplateMail({
     to,
     values,
     templateKey,
+    mailSubject,
+    mailBody,
     files: [{ fileName, buffer: fileBuffer, contentType: 'application/pdf' }],
     missingToMessage: '받는 사람 이메일이 없습니다. 법인 관리에서 청구 이메일을 먼저 등록해 주세요.'
   });
@@ -229,6 +231,18 @@ const composeTemplateMail = async ({ subject, values = {}, templateKey = 'invoic
     body: [applyPlaceholders(signatureSource.greeting || '', values), main].filter(Boolean).join('\n\n'),
     signatureSource
   };
+};
+
+/**
+ * 서류 메일(보증금 안내 등)을 보내기 전에 보여 줄 제목·본문. 담당자가 확인·수정한 글이 그대로 나간다.
+ * @returns {Promise<{subject: string, body: string, signature: string}>}
+ */
+export const draftDocMail = async ({ templateKey, values }) => {
+  const { subject, body, signatureSource } = await composeTemplateMail({ templateKey, values });
+  const signature = signatureSource.signature?.data?.length
+    ? '(등록한 서명 그림이 붙습니다)'
+    : [signatureSource.signatureText, signatureSource.closingLine].filter(Boolean).join('\n');
+  return { subject, body, signature };
 };
 
 /**

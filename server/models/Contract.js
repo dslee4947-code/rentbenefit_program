@@ -240,7 +240,13 @@ const ContractSchema = new Schema({
     sentTo: String
   }],
   // 보낸 보증금·선수금 안내문(계약·출고 > 보증금·선수금 안내)
+  // 보증금·선수금 중 먼저 받은 돈(예: 테슬라 예약금 500만원). 안내문에서 빼고 남은 돈만 입금 안내한다(대표님 2026-12-07)
+  depositPrepaid: {
+    amount: { type: Number, default: 0 },
+    note: { type: String, default: '' }
+  },
   depositNotices: [{
+    prepaid: Number,
     deposit: Number,
     advancePayment: Number,
     fileName: String,

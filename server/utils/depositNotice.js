@@ -25,6 +25,7 @@ export const receivedOf = (ledgers) => {
 export const noticeItemOf = ({ contract, vehicles, ledgers, partyName, to }) => {
   const amounts = depositAmountsOf(vehicles, contract.pricing);
   const received = receivedOf(ledgers);
+  const prepaid = Math.max(0, Number(contract.depositPrepaid?.amount) || 0);
   const history = [...(contract.depositNotices || [])].sort((a, b) => new Date(b.sentAt) - new Date(a.sentAt));
   return {
     contractId: String(contract._id),
@@ -35,6 +36,10 @@ export const noticeItemOf = ({ contract, vehicles, ledgers, partyName, to }) => 
     ...amounts,
     ...received,
     label: noticeLabel(amounts),
+    // 먼저 받은 돈을 빼고 이번에 입금받을 돈
+    prepaid,
+    prepaidNote: contract.depositPrepaid?.note || '',
+    due: Math.max(0, amounts.deposit + amounts.advancePayment - prepaid),
     paid: amounts.deposit <= received.depositIn && amounts.advancePayment <= received.advanceIn,
     to,
     lastSent: history[0] || null

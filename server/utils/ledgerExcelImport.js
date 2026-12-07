@@ -84,6 +84,8 @@ const text = (v) => {
   const s = v instanceof Date ? excelCellDate(v).toISOString().slice(0, 10) : String(v).trim();
   return s === '-' ? '' : s;
 };
+// 갑지 머리 칸이 아직 비어 있으면 엑셀 수식이 0을 내놓는다(G80-010, 2026-12-07). 이름·번호로 '0'은 빈칸이다
+const headerText = (v) => { const s = text(v); return s === '0' ? '' : s; };
 
 const cell = (rows, r, c) => (rows[r] ? rows[r][c] : undefined);
 const plateKey = (p) => String(p || '').replace(/\s/g, '');
@@ -129,11 +131,11 @@ const parseCommonSheet = (rows, fileName) => {
 
 const parseSheet = (rows, sheetName, fileName) => {
   const header = {
-    customerName: text(cell(rows, 3, 7)),
-    contractorName: text(cell(rows, 3, 12)),
-    plateNo: text(cell(rows, 4, 2)),
-    carModel: text(cell(rows, 4, 7)),
-    carSpec: text(cell(rows, 4, 12)),
+    customerName: headerText(cell(rows, 3, 7)),
+    contractorName: headerText(cell(rows, 3, 12)),
+    plateNo: headerText(cell(rows, 4, 2)),
+    carModel: headerText(cell(rows, 4, 7)),
+    carSpec: headerText(cell(rows, 4, 12)),
     registeredAt: toDate(cell(rows, 5, 2)),
     contractedAt: toDate(cell(rows, 5, 7)),
     contractEndAt: toDate(cell(rows, 5, 12)),

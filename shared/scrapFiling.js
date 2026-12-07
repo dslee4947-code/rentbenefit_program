@@ -20,26 +20,14 @@ export const plateOfFileName = (name) => {
 const CERT_EXT = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
 export const certFileName = (plateNo, contentType) => `자동차등록증_${plateNo}.${CERT_EXT[contentType] || 'pdf'}`;
 
-/** 조합에 보내는 메일의 처음 글. 보내기 전에 화면에서 고칠 수 있다. */
+/** 조합에 보내는 메일. 본문은 대표님이 정한 글 그대로(2026-12-07). 아래 칸에서 보내면 고칠 수 있다. */
 export const scrapMailDraft = (filing) => {
   const items = filing.items || [];
   const first = items[0]?.before || {};
   const plates = items.length > 1 ? `${first.plateNo} 외 ${items.length - 1}대` : first.plateNo || '';
   return {
     subject: `[㈜렌트베네핏] 대폐차 신고서 제출 (${plates})`,
-    body: [
-      '안녕하십니까. ㈜렌트베네핏입니다.',
-      '',
-      '아래 차량의 대폐차 신고서와 자동차등록증을 보내드립니다.',
-      '',
-      ...items.map((it, i) => `${i + 1}. ${[it.before?.carName, it.before?.plateNo].filter(Boolean).join(' ')}${it.before?.vin ? ` (차대번호 ${it.before.vin})` : ''}${it.after?.plateNo ? ` → ${[it.after.carName, it.after.plateNo].filter(Boolean).join(' ')}` : ''}`),
-      '',
-      ...(filing.reason ? [`변경사유 : ${filing.reason}`] : []),
-      '첨부 : 대폐차 신고서, 자동차등록증',
-      '',
-      '확인 후 처리 부탁드립니다.',
-      '감사합니다.'
-    ].join('\n')
+    body: ['안녕하세요', '㈜렌트베네핏 입니다.', '감차 신청 서류보내드립니다.', '감사합니다.'].join('\n')
   };
 };
 

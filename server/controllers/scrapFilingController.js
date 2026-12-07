@@ -1,6 +1,11 @@
 import ScrapFiling from '../models/ScrapFiling.js';
 import ScrapFilingFile from '../models/ScrapFilingFile.js';
 import Vehicle from '../models/Vehicle.js';
+// populate가 찾을 수 있게 등록만 해 둔다
+import '../models/Contract.js';
+import '../models/Company.js';
+import '../models/Customer.js';
+import { stripHonorific } from '../utils/personName.js';
 import { logActivity, ACTIONS } from '../utils/activityLog.js';
 import { SCRAP_STATUSES, scrapCarName } from '../../shared/scrapFiling.js';
 
@@ -38,7 +43,10 @@ export const getScrapFilings = async (req, res) => {
     const [filings, all] = await Promise.all([
       ScrapFiling.find().sort({ filedAt: -1, createdAt: -1 }).lean(),
       // 이미 팔린 차(거래완료)도 신고 대상이라 상태로 거르지 않는다
-      Vehicle.find({ plateNo: { $nin: [null, ''] } }).select('plateNo carModel vin status').sort({ plateNo: 1, updatedAt: -1 }).lean()
+      Vehicle.find({ plateNo: { $nin: [null, ''] } }).select('plateNo carModel vin status contract company contractorName')
+        .populate({ path: 'contract', select: 'companyId customer leaseCompany', populate: [{ path: 'companyId', select: 'name' }, { path: 'customer', select: 'name' }] })
+        .populate('company', 'name')
+        .sort({ plateNo: 1, updatedAt: -1 }).lean()
     ]);
     // 재렌트로 같은 차가 두세 줄이면 하나만. 운용 중인 줄을 먼저 쓴다.
     const seen = new Map();
@@ -47,7 +55,9 @@ export const getScrapFilings = async (req, res) => {
       if (!seen.has(key) || (seen.get(key).status === '거래완료' && v.status !== '거래완료')) seen.set(key, v);
     }
     const vehicles = [...seen.values()].map((v) => ({
-      vehicle: v._id, plateNo: v.plateNo, vin: v.vin || '', carName: scrapCarName(v.carModel), carModel: v.carModel, status: v.status
+      vehicle: v._id, plateNo: v.plateNo, vin: v.vin || '', carName: scrapCarName(v.carModel), carModel: v.carModel, status: v.status,
+      // 계약사로도 찾을 수 있게(대표님 2026-12-07). 계약서가 있으면 그쪽, 없으면 차에 적힌 계약자
+      party: v.contract?.companyId?.name || stripHonorific(v.contract?.customer?.name || v.contract?.leaseCompany || '') || v.company?.name || stripHonorific(v.contractorName || '')
     }));
     res.json({ success: true, filings, vehicles });
   } catch (err) {

@@ -67,7 +67,7 @@ function CertFolderButton({ api, certs, disabled, onDone, showToast }) {
   );
 }
 
-export default function ScrapFilingMail({ api, filing, dirty, canEdit, makePdf, pdfName, onSent, showToast }) {
+export default function ScrapFilingMail({ sendRef, api, filing, dirty, canEdit, makePdf, pdfName, onSent, showToast }) {
   const id = filing._id;
   const url = `${api}/${id}`;
   const [own, setOwn] = useState([]);
@@ -133,7 +133,7 @@ export default function ScrapFilingMail({ api, filing, dirty, canEdit, makePdf, 
     .map((c) => ({ _id: c.plateNo, plateNo: c.plateNo, size: c.size, cert: true, fileName: certFileName(c.plateNo, c.contentType) }))];
   const missing = plates.filter((p) => !files.some((f) => f.plateNo === p));
 
-  const send = async () => {
+  const send = async (mail) => {
     const warn = missing.length ? `\n\n※ 등록증이 없는 차: ${missing.join(', ')}` : '';
     const last = filing.mails?.length ? `\n\n※ ${when(filing.mails.at(-1).sentAt)}에 이미 보낸 신고서입니다.` : '';
     if (!window.confirm(`${mail.to} 로 메일을 보냅니다.\n첨부: ${pdfName}${files.map((f) => `, ${f.fileName}`).join('')}${warn}${last}`)) return;
@@ -157,6 +157,9 @@ export default function ScrapFilingMail({ api, filing, dirty, canEdit, makePdf, 
       setBusy('');
     }
   };
+
+  // 위 [메일 보내기]: 정해진 글로 바로 보낸다(확인 창 한 번). 글을 고치려면 아래 칸의 [메일 보내기]
+  if (sendRef) sendRef.current = busy ? null : () => send({ to: SCRAP_MAIL_TO, cc: '', ...scrapMailDraft(filing) });
 
   if (!id) return <div style={{ ...card, fontSize: '0.82rem', color: 'var(--text-muted)' }}>자동차등록증 첨부와 메일 보내기는 신고서를 저장하면 나옵니다.</div>;
 
@@ -205,7 +208,7 @@ export default function ScrapFilingMail({ api, filing, dirty, canEdit, makePdf, 
           <label style={lab}>본문 (회사 서명은 아래에 저절로 붙습니다)<textarea rows={11} style={{ ...input, resize: 'vertical', lineHeight: 1.6 }} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} /></label>
           <div style={{ fontSize: '0.8rem' }}><b>첨부</b> {[pdfName, ...files.map((f) => f.fileName)].join(' · ')}{missing.length > 0 && <span style={{ color: '#b45309' }}> · 등록증 없는 차: {missing.join(', ')}</span>}</div>
           <div style={{ display: 'flex', gap: '0.4rem' }}>
-            <button type="button" style={btn(true)} disabled={!!busy || dirty} onClick={send}>{busy === 'send' ? '보내는 중…' : '보내기'}</button>
+            <button type="button" style={btn(true)} disabled={!!busy || dirty} onClick={() => send(mail)}>{busy === 'send' ? '보내는 중…' : '보내기'}</button>
             <button type="button" style={btn()} disabled={!!busy} onClick={() => setMail(null)}>닫기</button>
           </div>
         </div>

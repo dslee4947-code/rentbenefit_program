@@ -41,7 +41,7 @@ function VehicleSearch({ vehicles, filedIn, onPick, placeholder }) {
   const found = useMemo(() => {
     const key = squash(q);
     if (!key) return [];
-    return vehicles.filter((v) => squash(`${v.plateNo}|${v.carName}|${v.carModel}|${v.vin}`).includes(key));
+    return vehicles.filter((v) => squash(`${v.plateNo}|${v.carName}|${v.carModel}|${v.vin}|${v.party || ''}`).includes(key));
   }, [q, vehicles]);
   const pick = (v) => { onPick(v); setQ(''); };
   return (
@@ -51,7 +51,7 @@ function VehicleSearch({ vehicles, filedIn, onPick, placeholder }) {
         <div style={{ marginTop: '0.3rem', border: '1px solid var(--border-color)', borderRadius: '6px', maxHeight: '240px', overflow: 'auto' }}>
           {found.slice(0, 40).map((v) => (
             <button key={v.vehicle} type="button" onClick={() => pick(v)} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.2rem 0.7rem', width: '100%', padding: '0.35rem 0.6rem', border: 'none', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-surface)', color: 'var(--text-main)', textAlign: 'left', cursor: 'pointer', fontSize: '0.82rem' }}>
-              <b>{v.plateNo}</b><span>{v.carModel}</span><span style={{ color: v.vin ? 'var(--text-muted)' : '#d9534f' }}>{v.vin || '차대번호 없음'}</span>
+              <b>{v.plateNo}</b><span>{v.carModel}</span>{v.party && <span style={{ color: '#1d4ed8' }}>{v.party}</span>}<span style={{ color: v.vin ? 'var(--text-muted)' : '#d9534f' }}>{v.vin || '차대번호 없음'}</span>
               <span style={{ marginLeft: 'auto', color: 'var(--text-muted)' }}>{v.status}{filedIn[v.plateNo] ? ` · ${filedIn[v.plateNo]} 신고서에 있음` : ''}</span>
             </button>
           ))}
@@ -68,6 +68,7 @@ function Editor({ filing, data, canEdit, onSave, onStatus, onDelete, onSent, sho
   const [busy, setBusy] = useState(false);
   const [showAfter, setShowAfter] = useState(filing.items.some((it) => it.after?.plateNo));
   const docsRef = useRef(null);
+  const mailRef = useRef(null);
   const st = filing.status;
   const editable = canEdit && st !== '처리완료';
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
@@ -136,6 +137,7 @@ function Editor({ filing, data, canEdit, onSave, onStatus, onDelete, onSent, sho
           {canEdit && filing._id && st === '처리완료' && <button type="button" style={btn()} disabled={busy} onClick={() => onStatus(filing, '제출')}>처리 완료 되돌리기</button>}
           <button type="button" style={btn()} disabled={busy} onClick={() => pdf(true)}>인쇄용 열기</button>
           <button type="button" style={btn()} disabled={busy} onClick={() => pdf(false)}>PDF 받기</button>
+          {canEdit && filing._id && <button type="button" style={btn('primary')} disabled={busy || dirty} title={dirty ? '고친 내용을 먼저 저장해 주세요' : '신고서 PDF와 자동차등록증을 붙여 scra@scra.or.kr로 보냅니다'} onClick={() => mailRef.current?.()}>메일 보내기</button>}
           {canEdit && filing._id && st !== '처리완료' && <button type="button" style={btn('danger')} disabled={busy} onClick={() => onDelete(filing)}>삭제</button>}
         </span>
       </div>
@@ -143,10 +145,10 @@ function Editor({ filing, data, canEdit, onSave, onStatus, onDelete, onSent, sho
 
       <div style={card}>
         <b style={{ fontSize: '0.9rem' }}>차량 조회</b>
-        <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginLeft: '0.5rem' }}>차량번호·차종·차대번호로 찾아 누르면 변경 전에 들어갑니다. 이미 판 차(거래완료)도 나옵니다.</span>
+        <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginLeft: '0.5rem' }}>차량번호·차종·차대번호·계약사로 찾아 누르면 변경 전에 들어갑니다. 이미 판 차(거래완료)도 나옵니다.</span>
         {editable && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.7rem', margin: '0.5rem 0' }}>
-            <VehicleSearch vehicles={data.vehicles} filedIn={filedIn} onPick={addBefore} placeholder="변경 전 차 찾기 (예: 2191, 레이)" />
+            <VehicleSearch vehicles={data.vehicles} filedIn={filedIn} onPick={addBefore} placeholder="변경 전 차 찾기 (예: 2191, 레이, 계약사)" />
             {showAfter && <VehicleSearch vehicles={data.vehicles} filedIn={{}} onPick={addAfter} placeholder="변경 후(새 차) 찾기" />}
           </div>
         )}
@@ -197,7 +199,7 @@ function Editor({ filing, data, canEdit, onSave, onStatus, onDelete, onSent, sho
         </label>
       </div>
 
-      <ScrapFilingMail api={API} filing={filing} dirty={dirty} canEdit={canEdit} makePdf={makePdf} pdfName={pdfName} onSent={onSent} showToast={showToast} />
+      <ScrapFilingMail sendRef={mailRef} api={API} filing={filing} dirty={dirty} canEdit={canEdit} makePdf={makePdf} pdfName={pdfName} onSent={onSent} showToast={showToast} />
 
       <div style={{ ...card, background: 'var(--bg-main)' }}>
         <div style={{ fontSize: '0.84rem', fontWeight: 800, marginBottom: '0.6rem' }}>서류 미리보기 <span style={{ fontWeight: 500, color: 'var(--text-muted)' }}>— 1쪽 신고서 · 2쪽 별첨</span></div>

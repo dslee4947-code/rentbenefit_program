@@ -1,15 +1,15 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Search, Printer, Copy, FileText, X, CheckSquare, Mail } from 'lucide-react';
 import { korDate, PAGE_W, LINE, NAVY, NOTE_BG, RED, labelCell, moneyCell, tableStyle, won } from '../../utils/endDocStyle.js';
 import {
   defaultTakeoverDocs, needsPowerOfAttorney, POWER_OF_ATTORNEY_NOTE, SEND_TO, TAKEOVER_CHECKLIST, TRANSFER_FORM_NOTE, rentStatusOf, takeoverAmounts, takeoverDocLines, takeoverGuideText, takeoverNotes, takeoverSteps, transferFormItems, powerOfAttorneyItems
 } from '../../utils/takeoverGuide.js';
-import { printFitted, makeFittedPdf } from '../../utils/printFit.js';
+import { printFitted, makeFittedPdf, makeA4PagesPdf } from '../../utils/printFit.js';
 import { A4Page, Band, DocHead, PairTable } from './EndDocParts.jsx';
 import { DEPOSIT_ACCOUNT } from './InvoiceSheet.jsx';
 
 const API_HOST = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : `http://${window.location.hostname}:5000`);
-// 안내문만 A4 한 장에 찍는다(반납 시 안내사항과 같은 방식)
+// 안내문만 A4에 찍는다(반납 시 안내사항과 같은 방식). 길면 2장(쪽 사이 화면용 간격은 인쇄 때 없앤다)
 const PRINT_CSS = `@media print {
   @page { size: A4 portrait; margin: 0 !important; }
   body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
@@ -17,6 +17,7 @@ const PRINT_CSS = `@media print {
   main, body .main-content, body .admin-container { padding: 0 !important; margin: 0 !important; overflow: visible !important; background: #fff !important; }
   .takeover-guide-preview { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; overflow: visible !important;
     background: #fff !important; padding: 0 !important; margin: 0 !important; border: none !important; border-radius: 0 !important; }
+  .takeover-page + .takeover-page { margin-top: 0 !important; }
 }`;
 const todayYmd = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 const ACCOUNT = DEPOSIT_ACCOUNT;
@@ -28,76 +29,145 @@ const EMPTY = {
   manager: '이두식 팀장', sendTo: SEND_TO, issueDate: todayYmd(), docs: null
 };
 
-/** 고객에게 보내는 인수 안내문(A4 한 장) */
+// A4Page(1120px)에서 위아래 여백 40px씩과 아래 회사명 자리를 빼면 본문이 쓸 수 있는 높이
+const BODY_H = 1120 - 80 - 44;
+
+/** 2장일 때 PDF·인쇄에 쓰는 쪽(A4 크기 그대로). 한 장이면 빈 배열 */
+const takeoverPagesOf = (root) => [...(root?.querySelectorAll('.takeover-page') || [])];
+
+/**
+ * 고객에게 보내는 인수 안내문.
+ * 보통은 A4 한 장이다. 위임장 안내·미납·서류가 늘어 한 장을 넘으면 넘친 내용이 잘려 아래 회사명과 겹쳤다(2026-12-08).
+ * 그래서 덩어리마다 높이를 재서 1장에 들어가는 만큼 두고 나머지는 2장으로 넘긴다(표·항목 중간에서 자르지 않는다).
+ */
 export function TakeoverGuideSheet({ form, innerRef }) {
   const { rows, total } = takeoverAmounts(form);
   const notes = takeoverNotes(form);
   const text = { fontSize: '13px', lineHeight: 1.55 };
   const box = { border: LINE, borderTop: 'none', padding: '10px 16px', ...text };
-  return (
-    <div ref={innerRef} className="print-fit" style={{ width: `${PAGE_W}px`, background: '#fff' }}>
-      <A4Page padding="40px 50px">
-        <DocHead title="차량 인수 절차 안내" sub="장기렌트 계약 만기에 따른 차량 인수 절차를 안내해 드립니다." issueDate={form.issueDate} />
-        <Band top={6}>1.  인수 차량</Band>
-        <PairTable label="16%" value="34%" rows={[
-          ['임차인명', form.party, '차량번호', form.plateNo],
-          ['차종', form.carModel, '계약 종료일', korDate(form.endDate) || '']
-        ]} />
+  const poa = needsPowerOfAttorney(form);
 
-        <Band top={16}>2.  진행 순서</Band>
-        <div style={box}>
-          {takeoverSteps(form).map((t, i) => <div key={i}>{i + 1}. {t}</div>)}
-        </div>
+  const head = (
+    <>
+      <DocHead title="차량 인수 절차 안내" sub="장기렌트 계약 만기에 따른 차량 인수 절차를 안내해 드립니다." issueDate={form.issueDate} />
+      <Band top={6}>1.  인수 차량</Band>
+      <PairTable label="16%" value="34%" rows={[
+        ['임차인명', form.party, '차량번호', form.plateNo],
+        ['차종', form.carModel, '계약 종료일', korDate(form.endDate) || '']
+      ]} />
 
-        <Band top={16}>3.  납부 금액</Band>
-        <table style={tableStyle}>
-          <colgroup><col style={{ width: '50%' }} /><col style={{ width: '50%' }} /></colgroup>
-          <tbody>
-            {rows.map(([k, v]) => (
-              <tr key={k}><td style={labelCell}>{k}</td><td style={moneyCell}>{v < 0 ? `- ${won(-v)}` : won(v)}</td></tr>
-            ))}
-            <tr>
-              <td style={{ ...labelCell, background: NOTE_BG }}>합계{form.payDue ? ` (납부 기한 ${korDate(form.payDue)})` : ''}</td>
-              <td style={{ ...moneyCell, background: NOTE_BG, color: RED, fontWeight: 800 }}>{won(total)}</td>
-            </tr>
-          </tbody>
-        </table>
-        <div style={{ ...text, fontSize: '12px', marginTop: '5px', color: '#333' }}>
-          {notes.pay.map((t) => <div key={t}>※ {t}</div>)}
-          <div style={{ marginTop: '3px' }}>입금 계좌 : <b>{ACCOUNT.bankName} {ACCOUNT.accountNo}</b> (예금주 {ACCOUNT.holder})</div>
-        </div>
+      <Band top={16}>2.  진행 순서</Band>
+      <div style={box}>
+        {takeoverSteps(form).map((t, i) => <div key={i}>{i + 1}. {t}</div>)}
+      </div>
 
-        <Band top={16}>4.  자동차양도증명서 작성 방법 (첨부 파일의 V 표시 세 곳)</Band>
+      <Band top={16}>3.  납부 금액</Band>
+      <table style={tableStyle}>
+        <colgroup><col style={{ width: '50%' }} /><col style={{ width: '50%' }} /></colgroup>
+        <tbody>
+          {rows.map(([k, v]) => (
+            <tr key={k}><td style={labelCell}>{k}</td><td style={moneyCell}>{v < 0 ? `- ${won(-v)}` : won(v)}</td></tr>
+          ))}
+          <tr>
+            <td style={{ ...labelCell, background: NOTE_BG }}>합계{form.payDue ? ` (납부 기한 ${korDate(form.payDue)})` : ''}</td>
+            <td style={{ ...moneyCell, background: NOTE_BG, color: RED, fontWeight: 800 }}>{won(total)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div style={{ ...text, fontSize: '12px', marginTop: '5px', color: '#333' }}>
+        {notes.pay.map((t) => <div key={t}>※ {t}</div>)}
+        <div style={{ marginTop: '3px' }}>입금 계좌 : <b>{ACCOUNT.bankName} {ACCOUNT.accountNo}</b> (예금주 {ACCOUNT.holder})</div>
+      </div>
+    </>
+  );
+
+  // 4번부터는 덩어리로 나눠 1장에 들어가는 만큼 1장에 두고, 나머지를 2장으로 넘긴다
+  const blocks = [
+    (first) => (
+      <>
+        <Band top={first ? 6 : 16}>4.  자동차양도증명서 작성 방법 (첨부 파일의 V 표시 세 곳)</Band>
         <div style={box}>
           {transferFormItems(form).map((t, i) => <div key={t}>{i + 1}. {t}</div>)}
           <div style={{ fontSize: '12px', color: '#333', marginTop: '3px' }}>※ {TRANSFER_FORM_NOTE}</div>
         </div>
-
-        {needsPowerOfAttorney(form) && (
-          <>
-            <Band top={16}>5.  위임장 작성 방법 (첨부 파일의 형광펜 표시 부분)</Band>
-            <div style={box}>
-              {powerOfAttorneyItems(form).map((t, i) => <div key={t}>{i + 1}. {t}</div>)}
-              <div style={{ fontSize: '12px', color: '#333', marginTop: '3px' }}>※ {POWER_OF_ATTORNEY_NOTE}</div>
-            </div>
-          </>
-        )}
-
-        <Band top={16}>{needsPowerOfAttorney(form) ? 6 : 5}.  요청 서류</Band>
+      </>
+    ),
+    poa && ((first) => (
+      <>
+        <Band top={first ? 6 : 16}>5.  위임장 작성 방법 (첨부 파일의 형광펜 표시 부분)</Band>
+        <div style={box}>
+          {powerOfAttorneyItems(form).map((t, i) => <div key={t}>{i + 1}. {t}</div>)}
+          <div style={{ fontSize: '12px', color: '#333', marginTop: '3px' }}>※ {POWER_OF_ATTORNEY_NOTE}</div>
+        </div>
+      </>
+    )),
+    (first) => (
+      <>
+        <Band top={first ? 6 : 16}>{poa ? 6 : 5}.  요청 서류</Band>
         <div style={box}>
           {takeoverDocLines(form).map((t) => <div key={t}>• {t}</div>)}
         </div>
         <div style={{ ...text, fontSize: '12px', marginTop: '5px' }}>서류 보내실 곳 : <b>{form.sendTo || SEND_TO}</b></div>
-
+      </>
+    ),
+    // 기한 안내와 인사말은 떼지 않고 함께 둔다
+    () => (
+      <>
         {notes.deadline.map((t) => (
           <div key={t} style={{ marginTop: '12px', padding: '8px 12px', background: NOTE_BG, border: LINE, color: NAVY, fontWeight: 700, ...text }}>※ {t}</div>
         ))}
-
         <div style={{ marginTop: '14px', ...text, color: '#333' }}>
           문의사항은 담당자{form.manager ? `(${form.manager})` : ''} 또는 렌트베네핏(☎ 02-547-0303)으로 연락 주시기 바랍니다. 오랜 기간 이용해 주셔서 감사합니다.
         </div>
-      </A4Page>
-    </div>
+      </>
+    )
+  ].filter(Boolean);
+  const wrap = (node, key) => <div key={key} style={{ display: 'flow-root' }}>{node}</div>;
+
+  // 한 장에 다 넣었을 때 덩어리마다 높이를 화면 밖에서 재고, 1장에 몇 덩어리까지 들어가는지 정한다
+  const measureRef = useRef(null);
+  const [firstCount, setFirstCount] = useState(blocks.length);
+  useLayoutEffect(() => {
+    const parts = [...(measureRef.current?.children || [])].map((el) => el.offsetHeight);
+    if (!parts.length) return;
+    let used = parts[0];
+    let n = 0;
+    while (n < blocks.length && used + parts[n + 1] <= BODY_H) { used += parts[n + 1]; n += 1; }
+    setFirstCount(n);
+  }, [form, blocks.length]);
+  const split = firstCount < blocks.length;
+
+  return (
+    <>
+      <div aria-hidden style={{ position: 'absolute', left: '-10000px', top: 0, visibility: 'hidden', pointerEvents: 'none' }}>
+        <div ref={measureRef} style={{ width: `${PAGE_W - 100}px`, fontFamily: "'Malgun Gothic', sans-serif" }}>
+          {wrap(head, 'h')}
+          {blocks.map((f, i) => wrap(f(false), i))}
+        </div>
+      </div>
+      <div ref={innerRef} className="print-fit" data-pages={split ? 2 : 1} style={{ width: `${PAGE_W}px`, background: '#fff' }}>
+        {split ? (
+          <>
+            <div className="takeover-page">
+              <A4Page padding="40px 50px" last={false}>
+                {head}
+                {blocks.slice(0, firstCount).map((f, i) => wrap(f(false), i))}
+              </A4Page>
+            </div>
+            <div className="takeover-page" style={{ marginTop: '12px' }}>
+              <A4Page padding="40px 50px">
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#808080', fontSize: '12px', marginBottom: '10px' }}>
+                  <span>차량 인수 절차 안내 · {form.party} {form.plateNo}</span><span>2 / 2</span>
+                </div>
+                {blocks.slice(firstCount).map((f, i) => wrap(f(i === 0), i))}
+              </A4Page>
+            </div>
+          </>
+        ) : (
+          <A4Page padding="40px 50px">{head}{blocks.map((f, i) => wrap(f(false), i))}</A4Page>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -154,12 +224,18 @@ export default function TakeoverGuideView({ showToast }) {
   };
 
   const fileName = () => `차량인수안내_${form.party || '고객'}_${form.plateNo || ''}`.replace(/\s+/g, '');
+  // 2장이면 쪽마다 A4 그대로 찍고, 한 장이면 예전처럼 한 장에 맞춘다
+  const sheetPdf = () => {
+    const pages = takeoverPagesOf(sheetRef.current);
+    return pages.length > 1 ? makeA4PagesPdf(pages) : makeFittedPdf(sheetRef.current, { orientation: 'portrait', marginMm: 0, onePage: true });
+  };
   const print = async () => {
-    printFitted(sheetRef.current, { orientation: 'portrait', marginMm: 0, title: fileName() });
+    const twoPages = takeoverPagesOf(sheetRef.current).length > 1;
+    printFitted(sheetRef.current, { orientation: 'portrait', marginMm: 0, onePage: !twoPages, title: fileName() });
     // 인쇄한 안내문을 08.계약만료시준비서류 > 차량번호 폴더에도 남긴다(반납 안내와 같은 곳). 저장이 안 돼도 인쇄는 그대로다
     if (!form.party.trim() || !form.plateNo.trim()) { showToast?.('임차인명·차량번호가 없어 안내문 파일은 남기지 않았습니다.', 'warning'); return; }
     try {
-      const blob = await makeFittedPdf(sheetRef.current, { orientation: 'portrait', marginMm: 0, onePage: true });
+      const blob = await sheetPdf();
       const fd = new FormData();
       fd.append('file', blob, 'takeover-guide.pdf');
       fd.append('kind', 'expiry');
@@ -191,7 +267,7 @@ export default function TakeoverGuideView({ showToast }) {
     if (mail.cc.trim() && !isEmail(mail.cc)) { showToast?.('참조 이메일을 확인해 주세요. 한 주소만 적을 수 있습니다.', 'error'); return; }
     setSending(true);
     try {
-      const blob = await makeFittedPdf(sheetRef.current, { orientation: 'portrait', marginMm: 0, onePage: true });
+      const blob = await sheetPdf();
       const fd = new FormData();
       fd.append('file', new File([blob], `${fileName()}_${todayYmd()}.pdf`, { type: 'application/pdf' }));
       fd.append('to', mail.to.trim());

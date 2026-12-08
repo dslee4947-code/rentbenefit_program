@@ -153,7 +153,9 @@ connectDB().then(async () => {
       .catch((err) => console.error('[엑셀 자동 갱신] 실패:', err.message));
     cron.schedule('*/10 9-20 * * *', () => syncExcel('interval'), CRON_OPTIONS);
     cron.schedule('0 21 * * *', () => syncExcel('daily'), CRON_OPTIONS);
-    console.log('[Cron Scheduler] 엑셀 자동 갱신 예약 완료 (09:00~20:59 10분마다 확인 · 21:00 하루 마감 전체).');
+    // 밤 12시에 한 번 더 전체 맞춘다(대표님 2026-12-08). 21시 뒤에 엑셀을 고쳐도 다음 날 아침 원장에 들어가 있다
+    cron.schedule('0 0 * * *', () => syncExcel('daily'), CRON_OPTIONS);
+    console.log('[Cron Scheduler] 엑셀 자동 갱신 예약 완료 (09:00~20:59 10분마다 확인 · 21:00 하루 마감 · 00:00 밤 전체).');
   } else {
     console.log('[Cron Scheduler] 엑셀 자동 갱신은 이 서버에서 끕니다 (운영 서버에서만 돈다. 켜려면 EXCEL_AUTO_SYNC=on).');
   }

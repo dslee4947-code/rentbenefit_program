@@ -2338,7 +2338,7 @@ function LedgerView({ showToast, currentUser }) {
                   {excelSync.switchedOff
                     ? `꺼짐 · 원장은 프로그램에서 직접 관리합니다 (${when(excelSync.switchedAt)}${excelSync.switchedBy ? ` ${excelSync.switchedBy}` : ''})`
                     : excelSync.enabled
-                      ? '켜짐 · 근무 시간(09:00~20:00) 10분마다 확인해 저장 후 10분 지나면 반영 · 21:00 하루 마감'
+                      ? '켜짐 · 근무 시간(09:00~20:00) 10분마다 확인해 저장 후 10분 지나면 반영 · 21:00 하루 마감 · 밤 12시 전체 갱신'
                       : '이 서버에서는 정기 실행이 꺼져 있습니다 (운영 서버에서만 동작)'}
                 </div>
                 <div>

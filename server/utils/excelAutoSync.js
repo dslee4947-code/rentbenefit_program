@@ -17,7 +17,7 @@ import { logActivity, ACTIONS } from './activityLog.js';
  * - 직원 근무 시간(09:00~20:00)에 10분마다 폴더를 본다. 수정 시각이 바뀐 파일이 있어도
  *   **마지막 저장 후 10분 동안 손대지 않았을 때만** 반영한다.
  *   엑셀은 고치는 동안에도 몇 초마다 자동 저장되므로, 바로 반영하면 고치다 만 숫자가 들어온다.
- * - 퇴근 뒤 21:00에 그날 고친 것을 한 번 더 전체 맞춘다(빠진 것 잡기).
+ * - 퇴근 뒤 21:00에 그날 고친 것을 한 번 더 전체 맞춘다(빠진 것 잡기). 밤 12시에도 한 번 더 전체 맞춘다(2026-12-08).
  * - 화면의 [지금 갱신]은 기다리지 않고 바로 반영한다.
  *
  * 엑셀 연동 끄기
@@ -109,7 +109,7 @@ const backup = async (prefix, data) => {
  * @returns {Promise<object>} 결과
  */
 export const runExcelAutoSync = async ({ trigger = 'interval', dryRun = false, user } = {}) => {
-  const force = trigger !== 'interval'; // 21:00 마감과 버튼은 10분 대기 없이, 바뀌지 않은 파일도 다시 맞춘다
+  const force = trigger !== 'interval'; // 21:00 마감·00:00 밤 갱신과 버튼은 10분 대기 없이, 바뀌지 않은 파일도 다시 맞춘다
   if (!dryRun && (await loadState()).switchedOff) {
     return { skipped: true, off: true, message: '엑셀 연동이 꺼져 있습니다. 원장은 프로그램에서 직접 관리합니다.' };
   }

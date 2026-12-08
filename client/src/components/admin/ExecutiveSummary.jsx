@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import ContractExtendDialog from './ContractExtendDialog.jsx';
-import ContractCloseDialog from './ContractCloseDialog.jsx';
 import BasisDialog from './BasisDialog.jsx';
 import { AlertTriangle, ChevronRight, TrendingUp, Car, CalendarClock, Users, Info, Wallet, AlertOctagon } from 'lucide-react';
 
@@ -266,8 +264,30 @@ function ShortTermTargets({ st, onOpen }) {
  */
 function ExecutiveSummary({ gapData, setActiveTab, showToast }) {
   const queryClient = useQueryClient();
-  const [extendTarget, setExtendTarget] = useState(null);
-  const [closeTarget, setCloseTarget] = useState(null);
+  // 만기 목록에서는 처리하지 않고 표시만 한다(대표님 2026-12-08: 안내가 먼저라, 안내했는지와 고객이 고른 안만 본다).
+  // 실제 연장 반영·반납·인수 처리는 계약 화면에서 한다.
+  const [marking, setMarking] = useState('');
+  const [allExpiring, setAllExpiring] = useState(false); // 10건 넘으면 [모두 보기]로 나머지도 표시할 수 있게
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['dashboard-executive'] });
+  const putMark = async (it, path, body, key) => {
+    setMarking(key);
+    try {
+      const res = await fetch(`${API_HOST}/api/contracts/${it._id}/${path}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) { showToast?.(data.message || '표시하지 못했습니다.', 'error'); return; }
+      showToast?.(data.message, 'success');
+      await refresh();
+    } catch {
+      showToast?.('서버 통신 오류가 발생했습니다.', 'error');
+    } finally {
+      setMarking('');
+    }
+  };
+  // 같은 안을 다시 누르면 지운다
+  const markChoice = (it, option) => putMark(it, 'maturity-choice', { option: it.choice?.option === option ? null : option }, `${it._id}:${option}`);
+  const markNotice = (it) => putMark(it, 'maturity-notice', { done: !it.notice }, `${it._id}:notice`);
   // 계약사를 누르면 견적서 > 계약 만기 처리로 가서 그 차를 불러온다(대표님 2026-11-23). 견적 화면이 열리며 읽고 지운다
   const openMaturityQuote = (it) => {
     try { sessionStorage.setItem('maturityPick', JSON.stringify({ contractId: it._id, plateNo: it.plateNo || '' })); } catch { /* 저장 못 하면 그냥 견적서만 연다 */ }
@@ -476,7 +496,9 @@ function ExecutiveSummary({ gapData, setActiveTab, showToast }) {
       <div style={{ ...card }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
           <span style={{ fontWeight: 800, color: 'var(--text-bright)' }}>다가오는 만기 (90일)</span>
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>가까운 순 · 계약사를 누르면 만기 비교표 · 연장 · 만료(반납·인수)</span>
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            가까운 순 · 안내 {expiring.items.filter((it) => it.notice).length}/{expiring.items.length}건 · 표시만 합니다(처리는 계약 화면에서) · 계약사를 누르면 만기 비교표
+          </span>
         </div>
         {expiring.items.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>90일 안에 끝나는 계약이 없습니다.</div>
@@ -484,7 +506,7 @@ function ExecutiveSummary({ gapData, setActiveTab, showToast }) {
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
               <tbody>
-                {expiring.items.slice(0, 10).map((it) => (
+                {expiring.items.slice(0, allExpiring ? undefined : 10).map((it) => (
                   <tr key={it._id} style={{ borderTop: '1px solid var(--border-color)' }}>
                     <td style={{ padding: '0.45rem', whiteSpace: 'nowrap', fontWeight: 700, color: it.dDay <= 30 ? '#b45309' : 'var(--text-muted)' }}>D-{it.dDay}</td>
                     <td style={{ padding: '0.45rem', fontWeight: 600 }}>
@@ -492,45 +514,47 @@ function ExecutiveSummary({ gapData, setActiveTab, showToast }) {
                         style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontWeight: 700, color: 'var(--primary)', textDecoration: 'underline', textUnderlineOffset: '3px', textAlign: 'left', fontSize: 'inherit' }}>
                         {it.partyName}
                       </button>
-                      {/* 고객이 고른 안(계약 만기 처리 비교표에서 기록) */}
-                      {it.choice && (
-                        <span title={it.choice.label} style={{ marginLeft: '0.4rem', fontSize: '0.72rem', fontWeight: 800, padding: '0.05rem 0.45rem', borderRadius: '999px', whiteSpace: 'nowrap',
-                          background: it.choice.option === '연장' ? '#dcfce7' : '#fef3c7', color: it.choice.option === '연장' ? '#15803d' : '#b45309' }}>
-                          선택: {it.choice.option}
-                        </span>
-                      )}
                     </td>
                     <td style={{ padding: '0.45rem', color: 'var(--text-muted)' }}>{it.carModel} {it.plateNo}</td>
                     <td style={{ padding: '0.45rem', whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>{ymd(it.endDate)}</td>
                     <td style={{ padding: '0.45rem', whiteSpace: 'nowrap', textAlign: 'right' }}>{it.monthlyFee ? `월 ${krw(it.monthlyFee)}` : '-'}</td>
-                    <td style={{ padding: '0.45rem', textAlign: 'right' }}>
+                    <td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      {/* 안내했는지: 누르면 표시·해제. 인수 안내 메일을 보내면 저절로 표시된다 */}
                       <button
                         type="button"
-                        onClick={() => setExtendTarget(it._id)}
-                        style={{ border: '1px solid #16a34a', color: '#16a34a', background: '#fff', borderRadius: '6px', padding: '0.2rem 0.55rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                        disabled={marking === `${it._id}:notice`}
+                        onClick={() => markNotice(it)}
+                        title={it.notice ? `${ymd(it.notice.at)} ${it.notice.by || ''} · ${it.notice.via || ''} (다시 누르면 지웁니다)` : '고객에게 만기 안내를 했으면 누르세요'}
+                        style={{ border: `1px solid ${it.notice ? '#2563eb' : '#9ca3af'}`, color: it.notice ? '#fff' : '#6b7280', background: it.notice ? '#2563eb' : '#fff', borderRadius: '6px', padding: '0.2rem 0.55rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', marginRight: '0.5rem' }}
                       >
-                        연장
+                        {it.notice ? `안내함 ${mmdd(it.notice.at)}` : '안내 전'}
                       </button>
-                      {/* 만료: 반납 또는 인수로 계약을 끝낸다. 고객이 인수·반납을 골랐으면 그 처리로 바로 연다 */}
-                      {(() => {
-                        const picked = ['인수', '반납'].includes(it.choice?.option) ? it.choice.option : '';
+                      {/* 고객이 고른 안: 연장·반납·인수 중 하나만 표시. 같은 것을 다시 누르면 지운다 */}
+                      {[['연장', '#16a34a'], ['반납', '#b45309'], ['인수', '#7c3aed']].map(([opt, color]) => {
+                        const on = it.choice?.option === opt;
                         return (
                           <button
+                            key={opt}
                             type="button"
-                            onClick={() => setCloseTarget({ id: it._id, mode: picked })}
-                            style={{ marginLeft: '0.3rem', border: '1px solid #b45309', color: picked ? '#fff' : '#b45309', background: picked ? '#b45309' : '#fff', borderRadius: '6px', padding: '0.2rem 0.55rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                            disabled={marking === `${it._id}:${opt}`}
+                            onClick={() => markChoice(it, opt)}
+                            title={on ? `${it.choice.label || opt}${it.choice.decidedAt ? ` · ${ymd(it.choice.decidedAt)}` : ''} (다시 누르면 지웁니다)` : `${opt}(으)로 표시`}
+                            style={{ marginLeft: '0.25rem', border: `1px solid ${color}`, color: on ? '#fff' : color, background: on ? color : '#fff', borderRadius: '6px', padding: '0.2rem 0.55rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', opacity: it.choice && !on ? 0.45 : 1 }}
                           >
-                            {picked ? `${picked} 처리` : '만료'}
+                            {opt}
                           </button>
                         );
-                      })()}
+                      })}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
             {expiring.items.length > 10 && (
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>외 {expiring.items.length - 10}건</div>
+              <button type="button" onClick={() => setAllExpiring((v) => !v)}
+                style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontSize: '0.78rem', color: 'var(--primary)', marginTop: '0.4rem' }}>
+                {allExpiring ? '10건만 보기' : `외 ${expiring.items.length - 10}건 모두 보기`}
+              </button>
             )}
           </div>
         )}
@@ -538,24 +562,6 @@ function ExecutiveSummary({ gapData, setActiveTab, showToast }) {
 
       {basis && <ExecBasis item={basis} data={data} onClose={() => setBasis(null)} go={setActiveTab} />}
 
-      {closeTarget && (
-        <ContractCloseDialog
-          contractId={closeTarget.id}
-          initialMode={closeTarget.mode}
-          onClose={() => setCloseTarget(null)}
-          onDone={() => queryClient.invalidateQueries({ queryKey: ['dashboard-executive'] })}
-          showToast={showToast}
-        />
-      )}
-
-      {extendTarget && (
-        <ContractExtendDialog
-          contractId={extendTarget}
-          onClose={() => setExtendTarget(null)}
-          onDone={() => queryClient.invalidateQueries({ queryKey: ['dashboard-executive'] })}
-          showToast={showToast}
-        />
-      )}
 
       {/* 부서별 오늘 한 일 (활동 기록) */}
       <div style={{ ...card }}>

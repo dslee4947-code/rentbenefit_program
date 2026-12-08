@@ -214,7 +214,7 @@ export const getExecutiveSummary = async (req, res) => {
       ]),
       // 90일 안에 끝나는 계약. 재계약·인수를 권할 영업 기회이자, 놓치면 차가 그냥 돌아온다.
       Contract.find({ status: '진행중', rentalKind: { $ne: '단기렌트' }, endDate: { $gte: today, $lte: in90 } })
-        .select('contractNo endDate termMonths companyId customer vehicle pricing.monthlyFee maturityChoice')
+        .select('contractNo endDate termMonths companyId customer vehicle pricing.monthlyFee maturityChoice maturityNotice')
         .populate('companyId', 'name')
         .populate('customer', 'name')
         .populate('vehicle', 'carModel plateNo monthlyFee')
@@ -429,7 +429,9 @@ export const getExecutiveSummary = async (req, res) => {
           dDay: Math.round((new Date(c.endDate).setHours(0, 0, 0, 0) - today.getTime()) / 86400000),
           monthlyFee: c.vehicle?.monthlyFee || c.pricing?.monthlyFee || 0,
           // 고객이 고른 안(연장·인수·반납). 목록에 표시하고 처리 버튼을 그 안으로 연다
-          choice: c.maturityChoice?.option ? { option: c.maturityChoice.option, label: c.maturityChoice.label, decidedAt: c.maturityChoice.decidedAt } : null
+          choice: c.maturityChoice?.option ? { option: c.maturityChoice.option, label: c.maturityChoice.label, decidedAt: c.maturityChoice.decidedAt } : null,
+          // 만기 안내를 했는지. 안내가 처리보다 먼저라 목록에서 안 한 곳을 바로 본다
+          notice: c.maturityNotice?.at ? { at: c.maturityNotice.at, by: c.maturityNotice.by, via: c.maturityNotice.via } : null
         }))
       }
     });

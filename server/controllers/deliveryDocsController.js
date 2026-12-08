@@ -735,6 +735,13 @@ export const sendTakeoverGuide = async (req, res) => {
       }
     }
     const contractId = String(req.body.contractId || '');
+    // 인수 안내 메일을 보냈으면 대시보드 만기 목록에 '안내함'과 '인수'를 표시한다(이미 고른 안이 있으면 그대로 둔다)
+    if (/^[a-f0-9]{24}$/.test(contractId)) {
+      const by = req.user?.name || req.user?.email || '';
+      await Contract.updateOne({ _id: contractId }, { $set: { maturityNotice: { at: new Date(), by, via: '인수 안내 메일' } } }).catch(() => {});
+      await Contract.updateOne({ _id: contractId, 'maturityChoice.option': { $exists: false } },
+        { $set: { maturityChoice: { option: '인수', label: '인수', decidedAt: new Date(), by } } }).catch(() => {});
+    }
     logActivity({
       req, dept: '계약·출고부', action: ACTIONS.CONTRACT_TAKEOVER,
       target: /^[a-f0-9]{24}$/.test(contractId) ? { model: 'Contract', id: contractId } : undefined,

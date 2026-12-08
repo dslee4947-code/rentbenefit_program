@@ -138,6 +138,13 @@ const ContractSchema = new Schema({
     decidedAt: Date, // 고객이 고른 날
     by: String // 기록한 직원
   },
+  // 만기 안내를 했는지(대표님 2026-12-08: 처리보다 안내가 먼저라 대시보드에서 안내 여부만 표시).
+  // 대시보드 [안내함]을 누르거나 인수 안내 메일을 보내면 채워진다. 계약은 바꾸지 않는다.
+  maturityNotice: {
+    at: Date,
+    by: String,
+    via: String // '직접 표시' 또는 '인수 안내 메일'
+  },
   // 반납할 때 정산한 내용. 보증금 반환·손상 수리비·초과 주행은 원장에도 줄로 들어간다.
   returnInfo: {
     returnDate: Date,

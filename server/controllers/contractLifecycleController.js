@@ -672,6 +672,31 @@ export const setMaturityChoice = async (req, res) => {
 };
 
 /**
+ * 만기 안내를 했다고 표시하거나 지운다(대표님 2026-12-08). 계약은 바꾸지 않는다.
+ * body: { done: boolean }
+ * @route PUT /api/contracts/:id/maturity-notice
+ */
+export const setMaturityNotice = async (req, res) => {
+  try {
+    const contract = await Contract.findById(req.params.id);
+    if (!contract) return res.status(404).json({ success: false, message: '계약을 찾을 수 없습니다.' });
+    const done = Boolean(req.body?.done);
+    contract.maturityNotice = done ? { at: new Date(), by: req.user?.name || req.user?.email || '', via: '직접 표시' } : undefined;
+    await contract.save();
+    const partyName = await partyNameOf(contract);
+    logActivity({
+      req, dept: '계약·출고부', action: ACTIONS.CONTRACT_MATURITY_CHOICE,
+      target: { model: 'Contract', id: contract._id },
+      summary: `${partyName} ${contract.contractNo} 만기 안내 ${done ? '함' : '표시 지움'}`,
+      meta: { notice: done }
+    });
+    res.json({ success: true, notice: done ? contract.maturityNotice.toObject() : null, message: `${contract.contractNo} 만기 안내를 ${done ? '했다고 표시했습니다' : '안 한 것으로 돌렸습니다'}.` });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * 반납. 계약을 '종료(반납)'로 닫고 차를 재고로 돌린다.
  *
  * body: { returnDate, mileage, depositRefund, damageCharge, excessMileageCharge, note, nextUse: '재고' | '단기렌트' }

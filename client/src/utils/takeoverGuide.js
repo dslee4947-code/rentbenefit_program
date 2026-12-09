@@ -65,12 +65,13 @@ export const SEND_TO = '서울시 서초구 양재대로 11길 36 서울오토�
  * @returns {{ rows: Array<[string, number]>, total: number }}
  */
 export const takeoverAmounts = (form) => {
+  // 청구서에 렌트료 말고 범칙금 등이 함께 나갔으면 '청구액'이라 부르고 내역을 셋째 칸에 둔다
   const rows = [
-    [`미납 렌트료${form.unpaidRounds ? ` (${form.unpaidRounds}회차)` : ''}`, toNum(form.unpaidRent)],
-    [`마지막 렌트료${form.lastRound ? ` (${form.lastRound}회차)` : ''}`, toNum(form.lastRent)],
-    ['미납 통행료·과태료', toNum(form.fines)],
-    ['인수가', toNum(form.takeoverPrice)],
-    ['보증금 상계', -toNum(form.deposit)]
+    [`${form.unpaidDetail ? '미납 청구액' : '미납 렌트료'}${form.unpaidRounds ? ` (${form.unpaidRounds}회차)` : ''}`, toNum(form.unpaidRent), form.unpaidDetail || ''],
+    [`${form.lastDetail ? '마지막 회차 청구액' : '마지막 렌트료'}${form.lastRound ? ` (${form.lastRound}회차)` : ''}`, toNum(form.lastRent), form.lastDetail || ''],
+    ['미납 통행료·과태료', toNum(form.fines), ''],
+    ['인수가', toNum(form.takeoverPrice), ''],
+    ['보증금 상계', -toNum(form.deposit), '']
   ].filter(([, v]) => v !== 0);
   return { rows, total: rows.reduce((s, [, v]) => s + v, 0) };
 };
@@ -91,19 +92,86 @@ const payStep = (form) => {
 };
 
 /**
- * 청구 회차표로 본 렌트료 상태(인수 안내를 쓰기 전에 확인할 것).
- * rounds는 계약 전체 회차(서버 ending.rounds), schedule은 이 차의 회차별 금액(차가 여러 대면 월 렌트료 비율로 나눈 값)이다.
- * @returns {{ last: object|null, lastPaid: boolean, lastAmount: number, unpaid: Array<{no:number, dueDate:string, status:string, amount:number}> }}
+ * 회차 하나에서 이 차 몫으로 청구한 금액(청구서 기준).
+ * 렌트료만 보면 같은 청구서에 들어간 범칙금·연체 이자·기타청구가 빠진다(대표님 2026-12-09).
+ * 차가 여러 대면 렌트료는 회차표의 차별 금액, 범칙금은 고지서 차량번호로, 나머지는 렌트료 비율로 나눈다.
+ * @returns {{ rent: number, parts: Array<[string, number]>, own: number, paid: number, amount: number }}
  */
-export const rentStatusOf = (rounds = [], schedule = [], today = '') => {
-  const amountOf = (r) => schedule.find((s) => s.no === r.no)?.amount ?? r.amount;
-  const sorted = [...rounds].sort((a, b) => a.no - b.no);
-  const last = sorted[sorted.length - 1] || null;
-  // 결제일이 지났는데 입금되지 않은 회차(마지막 회차는 따로 본다)
+export const roundBillOf = (r, { rent, plateNo = '', single = true } = {}) => {
+  const b = r.bill || {};
+  const rentAmt = rent ?? r.amount ?? 0;
+  const share = single ? 1 : (r.amount > 0 ? rentAmt / r.amount : 0);
+  const parts = [];
+  const add = (label, v) => { const n = Math.round(v || 0); if (n) parts.push([label, n]); };
+  // 범칙금·통행료: 한 대면 회차 금액 그대로, 여러 대면 이 차 번호의 고지서 + 번호 없는 몫을 비율로
+  let fine = b.fine || 0;
+  if (!single) {
+    const billed = (b.notices || []).filter((n) => n.billed);
+    const mine = billed.filter((n) => n.plateNo && n.plateNo.replace(/\s/g, '') === plateNo.replace(/\s/g, '')).reduce((t, n) => t + n.amount, 0);
+    const plated = billed.filter((n) => n.plateNo).reduce((t, n) => t + n.amount, 0);
+    fine = mine + Math.max(0, (b.fine || 0) - plated) * share;
+  }
+  add('범칙금·통행료', fine);
+  add('연체 이자', (b.interest || 0) * share);
+  add('정비 비용', (b.maintenance || 0) * share);
+  if ((b.extras || []).length) b.extras.forEach((e) => add(e.label, e.amount * share));
+  else add('기타 청구', (b.other || 0) * share);
+  add('전월 초과 입금 차감', -(b.prevOverpaid || 0) * share);
+  const own = rentAmt + parts.reduce((t, [, v]) => t + v, 0);
+  const paid = Math.round((r.paidAmount || 0) * share);
+  return { rent: rentAmt, parts, own, paid, amount: Math.max(0, own - paid) };
+};
+
+/** '렌트료 753,400 + 범칙금·통행료 80,000 − 일부 입금 100,000'. 렌트료 말고 다른 것이 없으면 빈 글 */
+export const billDetailText = (items) => {
+  const rent = items.reduce((t, x) => t + x.rent, 0);
+  const sums = new Map();
+  items.forEach((x) => x.parts.forEach(([k, v]) => sums.set(k, (sums.get(k) || 0) + v)));
+  const paid = items.reduce((t, x) => t + x.paid, 0);
+  if (!sums.size && !paid) return '';
+  const fmt = (n) => Math.abs(n).toLocaleString();
+  const parts = [`렌트료 ${fmt(rent)}`, ...[...sums].map(([k, v]) => `${v < 0 ? '− ' : '+ '}${k} ${fmt(v)}`)];
+  if (paid) parts.push(`− 일부 입금 ${fmt(paid)}`);
+  return parts.join(' ');
+};
+
+/**
+ * 청구 회차표로 본 렌트료 상태(인수 안내를 쓰기 전에 확인할 것).
+ * rounds는 계약 전체 회차(서버 ending.rounds), schedule은 이 차의 회차별 렌트료(차가 여러 대면 월 렌트료 비율로 나눈 값)이다.
+ * 금액은 청구서에 실제로 나간 금액(범칙금·연체 이자·기타 포함)에서 일부 입금을 뺀 것이다.
+ *  - unpaid: 결제일이 지났는데 입금되지 않은 회차(마지막 회차 빼고)
+ *  - pending: 아직 청구서를 내지 않은 중간 회차(만기 전에 인수할 때)
+ *  - paidFines: 이미 입금된 청구서에 들어 있던 범칙금. 또 받지 않게 보여 준다
+ */
+export const rentStatusOf = (rounds = [], schedule = [], today = '', { plateNo = '', single = true } = {}) => {
+  const billOf = (r) => ({ ...r, ...roundBillOf(r, { rent: schedule.find((s) => s.no === r.no)?.amount ?? r.amount, plateNo, single }) });
+  const sorted = [...(rounds || [])].sort((a, b) => a.no - b.no);
+  const lastRaw = sorted[sorted.length - 1] || null;
+  const last = lastRaw ? billOf(lastRaw) : null;
   const unpaid = sorted
-    .filter((r) => r !== last && ['청구됨', '미납'].includes(r.status) && (!today || r.dueDate <= today))
-    .map((r) => ({ ...r, amount: amountOf(r) }));
-  return { last, lastPaid: last?.status === '입금완료', lastAmount: last ? amountOf(last) : 0, unpaid };
+    .filter((r) => r !== lastRaw && ['청구됨', '미납'].includes(r.status) && (!today || r.dueDate <= today))
+    .map(billOf)
+    .filter((r) => r.amount > 0);
+  const pending = sorted
+    .filter((r) => r !== lastRaw && r.status !== '입금완료' && !unpaid.some((u) => u.no === r.no))
+    .map(billOf)
+    .filter((r) => r.amount > 0);
+  const paidFines = sorted
+    .filter((r) => r.status === '입금완료')
+    .map((r) => ({ no: r.no, fine: billOf(r).parts.find(([k]) => k === '범칙금·통행료')?.[1] || 0 }))
+    .filter((x) => x.fine > 0);
+  const lastPaid = last?.status === '입금완료' || (last && last.amount <= 0);
+  return {
+    last,
+    lastPaid,
+    lastAmount: last ? last.amount : 0,
+    lastDetail: last && !lastPaid ? billDetailText([last]) : '',
+    unpaid,
+    unpaidSum: unpaid.reduce((t, r) => t + r.amount, 0),
+    unpaidDetail: billDetailText(unpaid),
+    pending,
+    paidFines
+  };
 };
 
 /** 진행 순서. 날짜를 비워 두면 그 부분은 빼고 적는다 */
@@ -154,7 +222,7 @@ export const takeoverGuideText = (form, account) => {
     '오랜 기간 이용해 주셔서 감사드립니다.',
     `${car || '차량'}의 렌트 계약이 ${end || '계약 종료일에'} 만기되어, 인수 절차를 안내드립니다.`, '',
     '■ 진행 순서', ...takeoverSteps(form).map((t, i) => `${i + 1}. ${t}`), '',
-    '■ 납부 금액', ...rows.map(([k, v]) => `-.${k} : ${won(v)}`), `-.합계 : ${won(total)}`,
+    '■ 납부 금액', ...rows.map(([k, v, d]) => `-.${k} : ${won(v)}${d ? ` (${d})` : ''}`), `-.합계 : ${won(total)}`,
     form.payDue && `-.납부 기한 : ${korDate(form.payDue)}`,
     ...notes.pay.map((t) => `※ ${t}`), '',
     '■ 입금 계좌 안내', `-.계좌번호 : ${account.accountNo} (${account.bankName})`, `-.예금주 : ${account.holder}`, '',

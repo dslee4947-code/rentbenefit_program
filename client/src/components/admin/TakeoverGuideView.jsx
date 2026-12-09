@@ -24,7 +24,7 @@ const ACCOUNT = DEPOSIT_ACCOUNT;
 
 const EMPTY = {
   party: '', plateNo: '', carModel: '', endDate: '', personal: false,
-  unpaidRounds: '', unpaidRent: '', lastRound: '', lastRent: '', fines: '', takeoverPrice: '', deposit: '',
+  unpaidRounds: '', unpaidRent: '', unpaidDetail: '', lastRound: '', lastRent: '', lastDetail: '', fines: '', takeoverPrice: '', deposit: '',
   payDue: '', cmsSkip: '', docsDue: '', registerDate: '',
   manager: '이두식 팀장', sendTo: SEND_TO, issueDate: todayYmd(), docs: null
 };
@@ -65,8 +65,11 @@ export function TakeoverGuideSheet({ form, innerRef }) {
       <table style={tableStyle}>
         <colgroup><col style={{ width: '50%' }} /><col style={{ width: '50%' }} /></colgroup>
         <tbody>
-          {rows.map(([k, v]) => (
-            <tr key={k}><td style={labelCell}>{k}</td><td style={moneyCell}>{v < 0 ? `- ${won(-v)}` : won(v)}</td></tr>
+          {rows.map(([k, v, d]) => (
+            <tr key={k}>
+              <td style={labelCell}>{k}{d && <div style={{ fontSize: '11px', fontWeight: 400, color: '#555', marginTop: '2px' }}>{d}</div>}</td>
+              <td style={moneyCell}>{v < 0 ? `- ${won(-v)}` : won(v)}</td>
+            </tr>
           ))}
           <tr>
             <td style={{ ...labelCell, background: NOTE_BG }}>합계{form.payDue ? ` (납부 기한 ${korDate(form.payDue)})` : ''}</td>
@@ -197,7 +200,8 @@ export default function TakeoverGuideView({ showToast }) {
   const pickCar = (d, car) => {
     setChecked({});
     // 마지막 회차가 이미 입금완료면 마지막 렌트료를 넣지 않는다(이미 낸 고객이 또 내야 하는지 묻지 않게)
-    const rs = rentStatusOf(d.ending?.rounds, car?.schedule, todayYmd());
+    // 청구서에 렌트료와 함께 나간 범칙금·연체 이자·기타청구까지 넣는다(대표님 2026-12-09)
+    const rs = rentStatusOf(d.ending?.rounds, car?.schedule, todayYmd(), { plateNo: car?.plateNo || '', single: (d.docs?.length || 0) <= 1 });
     const lastRent = rs.last ? (rs.lastPaid ? '' : String(rs.lastAmount || car?.monthlyFee || '')) : (car?.monthlyFee ? String(car.monthlyFee) : '');
     setForm((f) => ({
       ...EMPTY,
@@ -211,6 +215,7 @@ export default function TakeoverGuideView({ showToast }) {
       endDate: car?.endDate || '',
       lastRound: rs.last ? String(rs.last.no) : '',
       lastRent,
+      lastDetail: rs.last && !rs.lastPaid ? rs.lastDetail : '',
       takeoverPrice: car?.takeoverPrice ? String(car.takeoverPrice) : '',
       deposit: car?.deposit ? String(car.deposit) : ''
     }));
@@ -314,9 +319,11 @@ export default function TakeoverGuideView({ showToast }) {
       ['party', '임차인명', 'text'], ['plateNo', '차량번호', 'text'], ['carModel', '차종', 'text'], ['endDate', '계약 종료일', 'date']
     ]],
     ['납부 금액', [
-      ['unpaidRounds', '미납 렌트료 회차', 'text', '예: 34·35. 없으면 비워 둠'], ['unpaidRent', '미납 렌트료(원)', 'text', '없으면 비워 둠'],
-      ['lastRound', '마지막 회차', 'text', '예: 36'], ['lastRent', '마지막 렌트료(원)', 'text'],
-      ['fines', '미납 통행료·과태료(원)', 'text', '없으면 비워 둠'], ['takeoverPrice', '인수가(원)', 'text'],
+      ['unpaidRounds', '미납 회차', 'text', '예: 34·35. 없으면 비워 둠'], ['unpaidRent', '미납 청구액(원)', 'text', '청구서 금액(범칙금 포함). 없으면 비워 둠'],
+      ['unpaidDetail', '미납 청구액 내역', 'text', '렌트료만이면 비워 둠'],
+      ['lastRound', '마지막 회차', 'text', '예: 36'], ['lastRent', '마지막 회차 청구액(원)', 'text', '렌트료 + 그 청구서의 범칙금·이자'],
+      ['lastDetail', '마지막 회차 내역', 'text', '렌트료만이면 비워 둠'],
+      ['fines', '청구서에 없는 통행료·과태료(원)', 'text', '아직 어느 청구서에도 안 들어간 것만'], ['takeoverPrice', '인수가(원)', 'text'],
       ['deposit', '보증금 상계(원)', 'text', '인수가에서 뺄 보증금. 없으면 비워 둠']
     ]],
     ['일정', [
@@ -330,9 +337,10 @@ export default function TakeoverGuideView({ showToast }) {
   const { total } = takeoverAmounts(form);
   // 고른 차의 렌트료 상태(청구 회차표 기준)
   const curCar = contract?.docs?.find((x) => x.plateNo === form.plateNo) || contract?.docs?.[0];
-  const rent = contract ? rentStatusOf(contract.ending?.rounds, curCar?.schedule, todayYmd()) : null;
-  const unpaidSum = rent ? rent.unpaid.reduce((s, r) => s + r.amount, 0) : 0;
-  const putUnpaid = () => setForm((f) => ({ ...f, unpaidRounds: rent.unpaid.map((r) => r.no).join('·'), unpaidRent: String(unpaidSum) }));
+  const rent = contract ? rentStatusOf(contract.ending?.rounds, curCar?.schedule, todayYmd(), { plateNo: curCar?.plateNo || '', single: (contract.docs?.length || 0) <= 1 }) : null;
+  const unpaidSum = rent ? rent.unpaidSum : 0;
+  const putUnpaid = () => setForm((f) => ({ ...f, unpaidRounds: rent.unpaid.map((r) => r.no).join('·'), unpaidRent: String(unpaidSum), unpaidDetail: rent.unpaidDetail }));
+  const partsText = (r) => (r.parts.length || r.paid ? ` (${[`렌트료 ${won(r.rent)}`, ...r.parts.map(([k, v]) => `${k} ${won(v)}`), ...(r.paid ? [`일부 입금 −${won(r.paid)}`] : [])].join(' · ')})` : '');
   const statusColor = (st) => (st === '입금완료' ? '#059669' : st === '미납' ? '#dc2626' : st === '청구됨' ? '#d97706' : '#4b5563');
 
   return (
@@ -396,20 +404,36 @@ export default function TakeoverGuideView({ showToast }) {
                   {!rent.last && <div style={{ color: 'var(--text-muted)' }}>청구 회차표가 없어 확인하지 못했습니다. 청구 화면에서 확인해 주세요.</div>}
                   {rent.last && (
                     <div>
-                      마지막 {rent.last.no}회차 · 결제일 {rent.last.dueDate} · {won(rent.lastAmount)} ·{' '}
+                      마지막 {rent.last.no}회차 · 결제일 {rent.last.dueDate} · {won(rent.last.own)}{rent.last.issued ? '' : ' (청구서 발행 전)'} ·{' '}
                       <b style={{ color: statusColor(rent.last.status) }}>{rent.last.status}</b>
                       {rent.lastPaid && rent.last.paidAt && <span style={{ color: 'var(--text-muted)' }}> ({rent.last.paidAt} 입금)</span>}
-                      {rent.lastPaid && <div style={{ color: '#059669' }}>이미 입금되어 마지막 렌트료는 납부 금액에서 뺐습니다.</div>}
+                      {!rent.lastPaid && partsText(rent.last) && <div style={{ color: '#4b5563' }}>청구서 내역{partsText(rent.last)}</div>}
+                      {rent.lastPaid && <div style={{ color: '#059669' }}>이미 입금되어 마지막 회차 금액은 납부 금액에서 뺐습니다.</div>}
                     </div>
                   )}
                   {rent.unpaid.length > 0 ? (
                     <div style={{ color: '#dc2626', marginTop: '0.2rem' }}>
-                      ⚠ 결제일이 지났는데 입금되지 않은 회차: {rent.unpaid.map((r) => `${r.no}회차(${r.status})`).join(', ')} · 합계 {won(unpaidSum)}
+                      ⚠ 결제일이 지났는데 입금되지 않은 회차 · 합계 {won(unpaidSum)}
+                      {rent.unpaid.map((r) => <div key={r.no} style={{ fontSize: '0.8rem' }}>{r.no}회차({r.status}) {won(r.amount)}{partsText(r)}</div>)}
                       <div>
                         <button type="button" onClick={putUnpaid} style={{ marginTop: '0.25rem', border: '1px solid #dc2626', background: '#fff', color: '#dc2626', borderRadius: '5px', padding: '0.2rem 0.5rem', fontWeight: 700, cursor: 'pointer' }}>미납 렌트료로 넣기</button>
                       </div>
                     </div>
                   ) : rent.last && <div style={{ color: '#059669' }}>그 전 회차 미납 없음</div>}
+                  {rent.pending.length > 0 && (
+                    <div style={{ color: '#d97706', marginTop: '0.2rem' }}>
+                      아직 청구서를 내지 않은 회차: {rent.pending.map((r) => `${r.no}회차 ${won(r.amount)}${r.parts.length ? '(범칙금 등 포함)' : ''}`).join(', ')} — 만기 전에 인수하면 납부 금액에 넣을지 확인해 주세요.
+                    </div>
+                  )}
+                  {rent.paidFines.length > 0 && (
+                    <div style={{ color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                      이미 청구해서 입금된 범칙금·통행료 {rent.paidFines.length}건 · 합계 {won(rent.paidFines.reduce((t, x) => t + x.fine, 0))}
+                      (최근: {rent.paidFines.slice(-3).reverse().map((x) => `${x.no}회차 ${won(x.fine)}`).join(', ')}) — 다시 넣지 마세요.
+                    </div>
+                  )}
+                  <div style={{ color: 'var(--text-muted)', marginTop: '0.2rem', fontSize: '0.78rem' }}>
+                    미납·마지막 회차 금액은 청구서 금액(범칙금·연체 이자·기타청구 포함)입니다. '청구서에 없는 통행료·과태료'에는 어느 청구서에도 안 들어간 고지서만 적어 주세요.
+                  </div>
                 </div>
               )}
               {fields.map(([k, title, type, ph]) => (

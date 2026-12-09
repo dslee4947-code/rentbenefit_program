@@ -1,3 +1,4 @@
+import { isMaintenanceKind } from '../utils/maintenance.js';
 import VehicleLedger from '../models/VehicleLedger.js';
 import { ledgerRentPaymentsOf } from '../utils/ledgerRentPaid.js';
 import { withLedgerPayments } from '../../shared/maturityCompare.js';
@@ -67,7 +68,7 @@ export const buildDeliveryDocs = async (contractId) => {
   const vehicles = await Vehicle.find(contract.vehicles?.length ? { _id: { $in: contract.vehicles } } : { contract: contract._id })
     .sort({ code: 1 })
     .lean();
-  const schedule = await BillingSchedule.findOne({ contract: contract._id }).select('billingEmail rounds.no rounds.dueDate rounds.monthlyRent rounds.status rounds.paidAt rounds.paidAmount rounds.total rounds.prevUnpaid rounds.prevOverpaid rounds.sentTo rounds.autoSend.to').lean();
+  const schedule = await BillingSchedule.findOne({ contract: contract._id }).select('billingEmail rounds.no rounds.dueDate rounds.monthlyRent rounds.status rounds.paidAt rounds.paidAmount rounds.total rounds.prevUnpaid rounds.prevOverpaid rounds.interest rounds.fine rounds.maintenance rounds.other rounds.extras rounds.issuedAt rounds.attachments.kind rounds.attachments.amount rounds.attachments.plateNo rounds.attachments.noticeStatus rounds.sentTo rounds.autoSend.to').lean();
   // 회차표에 입금 표시가 아직 없어도 갑지에 렌트료 입금이 있으면 들어온 것으로 본다(대표님 2026-12-03)
   const rounds = withLedgerPayments([...(schedule?.rounds || [])], await ledgerRentPaymentsOf(contract._id)).sort((a, b) => a.no - b.no);
 
@@ -198,7 +199,29 @@ export const buildDeliveryDocs = async (contractId) => {
     actualEndDate: kstYmd(contract.actualEndDate),
     unpaidRounds: rounds.filter((r) => ['청구됨', '미납'].includes(r.status) && kstYmd(r.dueDate) <= today).map((r) => r.no),
     // 회차별 상태(자금팀 > 인수 시 안내사항에서 마지막 회차 입금 여부·미납 회차를 보여 준다). 계약 전체 금액이다
-    rounds: rounds.map((r) => ({ no: r.no, dueDate: kstYmd(r.dueDate), status: r.status || '예정', amount: Number(r.monthlyRent) || 0, paidAt: kstYmd(r.paidAt), paidAmount: Number(r.paidAmount) || 0 })),
+    // bill은 그 회차 청구서에 렌트료와 함께 나간 금액이다(범칙금·연체 이자·정비·기타). 인수 안내가 렌트료만 보면
+    // 이미 청구한 범칙금이 빠지거나 두 번 적힌다(대표님 2026-12-09). 전월 미결제(prevUnpaid)는 앞 회차 금액이라 넣지 않는다
+    rounds: rounds.map((r) => ({
+      no: r.no,
+      dueDate: kstYmd(r.dueDate),
+      status: r.status || '예정',
+      amount: Number(r.monthlyRent) || 0,
+      paidAt: kstYmd(r.paidAt),
+      paidAmount: Number(r.paidAmount) || 0,
+      issued: Boolean(r.issuedAt),
+      bill: {
+        interest: Number(r.interest) || 0,
+        fine: Number(r.fine) || 0,
+        maintenance: Number(r.maintenance) || 0,
+        other: Number(r.other) || 0,
+        prevOverpaid: Number(r.prevOverpaid) || 0,
+        extras: (r.extras || []).filter((e) => Number(e.amount)).map((e) => ({ label: e.label || '기타 청구', amount: Number(e.amount) })),
+        notices: (r.attachments || []).filter((a) => !isMaintenanceKind(a.kind)).map((a) => ({
+          kind: a.kind || '고지서', amount: Number(a.amount) || 0, plateNo: a.plateNo || '',
+          billed: !['납부완료', '변경완료', '고객납부', '청구취소'].includes(a.noticeStatus)
+        }))
+      }
+    })),
     // 종료 서류를 보낼 곳. 청구서를 보내는 메일과 같은 순서로 찾는다
     mailTo: recipientOf(schedule, company, customer) || to
   };

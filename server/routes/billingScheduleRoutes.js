@@ -36,7 +36,8 @@ import {
   resendInvoice,
   resolveStuckSend,
   testSendInvoice,
-  getMailDraft
+  getMailDraft,
+  getExcelInvoiceCheck
 } from '../controllers/billingScheduleController.js';
 import { checkWritePermission } from '../middleware/roleMiddleware.js';
 import { getUnpaidCustomers, sendUnpaidNotice } from '../controllers/unpaidNoticeController.js';
@@ -47,6 +48,8 @@ const router = express.Router();
 // 고정 경로를 :id 보다 먼저 선언해야 'due'가 id로 잘못 해석되지 않는다
 router.get('/due', getDueRounds);
 router.get('/issued', getIssuedRounds);
+// 청구서 엑셀(결제일별 5개)과 프로그램 범칙금 대조. 보내기 전 더블체크
+router.get('/excel-check', getExcelInvoiceCheck);
 router.get('/history-template', downloadHistoryTemplate);
 // 납부기한이 지났는데 고객이 아직 안 낸 고지서
 router.get('/overdue-notices', getOverdueNotices);

@@ -188,6 +188,10 @@ const BillingRoundSchema = new Schema({
     // 파일 내용의 지문(sha256). 같은 고지서를 두 번 올려 금액이 두 배로 청구되는 것을 막는다.
     // 파일 이름이 아니라 내용으로 본다. 이름은 저장할 때 바뀌기도 한다.
     fileHash: String,
+    // 청구서 갑지 옆 '범칙금 및 미납통행료' 모음 폴더의 사본 경로(utils/noticeArchive.js).
+    // 대납 2개월 뒤 '베네핏 납부'로 옮기면 archiveMovedAt을 적는다
+    archivePath: String,
+    archiveMovedAt: Date,
     uploadedAt: { type: Date, default: Date.now }
   }],
 

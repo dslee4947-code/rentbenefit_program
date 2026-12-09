@@ -49,6 +49,7 @@ import { refreshAllUnbilledInterest } from './controllers/billingScheduleControl
 import { syncCalendarInbox } from './utils/calendarInboxSync.js';
 import { syncInspectionValidity } from './utils/cybertsInspection.js';
 import { isGoogleCalendarConfigured } from './utils/googleCalendar.js';
+import { movePaidNotices } from './utils/noticeArchive.js';
 
 // Connect to MongoDB database
 connectDB().then(async () => {
@@ -122,6 +123,17 @@ connectDB().then(async () => {
       .catch((err) => console.error('[연체 이자 내역] 실패:', err.message));
   }, CRON_OPTIONS);
   console.log('[Cron Scheduler] 연체 이자 내역 갱신 예약 완료 (매일 03:40).');
+
+  // 회사가 대납한 지 2개월 지난 고지서 사본을 '범칙금 및 미납통행료/베네핏 납부'로 옮긴다(대표님 2026-12-09).
+  // 운영 서버에서만 돈다. 이 PC에서 돌린 서버가 같은 OneDrive 파일을 옮기면 둘이 엇갈린다
+  if (process.env.NODE_ENV === 'production') {
+    cron.schedule('50 3 * * *', () => {
+      movePaidNotices()
+        .then((r) => { if (r.moved || r.failed.length) console.log(`[고지서 모음 폴더] 베네핏 납부로 ${r.moved}건 옮김${r.failed.length ? ` · 못 옮김 ${r.failed.length}건` : ''}`); })
+        .catch((err) => console.error('[고지서 모음 폴더] 옮기기 실패:', err.message));
+    }, CRON_OPTIONS);
+    console.log('[Cron Scheduler] 대납 고지서 베네핏 납부 폴더 옮기기 예약 완료 (매일 03:50).');
+  }
 
   // 청구서는 자동으로 보내지 않는다(2026-10-30 대표님). 승인한 청구서는 발송일에 담당자가
   // 청구서 발송 센터에서 날짜별 [보내기]를 눌러야 나간다.

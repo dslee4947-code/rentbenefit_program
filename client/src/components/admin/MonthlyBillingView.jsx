@@ -18,6 +18,7 @@ import AmountChoices from './AmountChoices.jsx';
 import IssuedInvoicesView from './IssuedInvoicesView.jsx';
 import UpcomingDocUpload from './UpcomingDocUpload.jsx';
 import MailTemplateEditor from './MailTemplateEditor.jsx';
+import ExcelInvoiceCheck from './ExcelInvoiceCheck.jsx';
 import UnpaidBox from './UnpaidBox.jsx';
 import { daysSinceDue, LATE_GRACE_DAYS, MARK_UNPAID_AFTER_DAYS } from './unpaidRules.js';
 import { useTableSort } from './useTableSort.js';
@@ -166,6 +167,7 @@ function MonthlyBillingView({ showToast, currentUser, initialMonth }) {
   useBackClose(Boolean(unpaidFor), () => setUnpaidFor(null));
   const [showDocUpload, setShowDocUpload] = useState(false);
   const [showMailTemplate, setShowMailTemplate] = useState(false);
+  const [showExcelCheck, setShowExcelCheck] = useState(false); // 엑셀 청구서와 범칙금 대조
   // 회차표가 없어 청구 대상에 뜨지 못하는 계약. 원인을 화면에서 바로 알려 준다.
   const [missing, setMissing] = useState([]);
   // 회차표가 없는 계약 중 고쳐야 하는 것과, 완납이라 청구할 것이 없는 것을 가른다
@@ -819,8 +821,16 @@ function MonthlyBillingView({ showToast, currentUser, initialMonth }) {
         </button>
         <button
           type="button"
+          onClick={() => setShowExcelCheck((v) => !v)}
+          title="청구서 엑셀 5개의 범칙금·미납통행료가 프로그램에 다 들어갔는지 맞춰 봅니다"
+          style={{ marginLeft: 'auto', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.3rem', border: '1px solid var(--primary)', background: showExcelCheck ? 'var(--primary)' : '#fff', color: showExcelCheck ? '#fff' : 'var(--primary)', padding: '0.45rem 0.9rem', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}
+        >
+          <Search size={14} /> 엑셀 청구서 대조
+        </button>
+        <button
+          type="button"
           onClick={() => setShowMailTemplate((v) => !v)}
-          style={{ marginLeft: 'auto', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.3rem', border: '1px solid var(--border-color)', background: showMailTemplate ? 'var(--primary)' : '#fff', color: showMailTemplate ? '#fff' : 'var(--text-muted)', padding: '0.45rem 0.9rem', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}
+          style={{ marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.3rem', border: '1px solid var(--border-color)', background: showMailTemplate ? 'var(--primary)' : '#fff', color: showMailTemplate ? '#fff' : 'var(--text-muted)', padding: '0.45rem 0.9rem', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}
         >
           <Mail size={14} /> 메일 양식
         </button>
@@ -838,6 +848,19 @@ function MonthlyBillingView({ showToast, currentUser, initialMonth }) {
           onClose={() => setShowMailTemplate(false)}
           showToast={showToast}
           currentUser={currentUser}
+        />
+      )}
+
+      {showExcelCheck && (
+        <ExcelInvoiceCheck
+          month={month}
+          onClose={() => setShowExcelCheck(false)}
+          onOpen={(scheduleId) => {
+            const it = items.find((x) => String(x.scheduleId) === String(scheduleId));
+            if (!it) { showToast?.('이 달 청구 대상 목록에 없는 회차입니다. 달이나 필터를 확인해 주세요.', 'error'); return; }
+            setTab('due');
+            askThen(() => openRound(it));
+          }}
         />
       )}
 

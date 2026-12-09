@@ -26,6 +26,8 @@ import { vehicleEndOf, lastDayOf } from '../utils/contractTerm.js';
 import { ledgerRentPaymentsOf } from '../utils/ledgerRentPaid.js';
 import { isShortTerm, buildShortTermSchedule, ensureShortTermRounds, shortTermVehicleView, postShortTermPaymentToLedger } from '../utils/shortTermBilling.js';
 import { isSameNotice } from '../utils/noticeIdentity.js';
+import { copyNoticeToArchive, removeNoticeArchive } from '../utils/noticeArchive.js';
+import { loadInvoiceSheets, compareInvoiceSheets } from '../utils/invoiceExcelCheck.js';
 import { noteIssuedRevision, needsReissue } from '../utils/issuedRevision.js';
 
 /**
@@ -2151,6 +2153,8 @@ const attachFileToRound = async (schedule, round, req) => {
     existing.fileName = saved.fileName;
     existing.savedPath = saved.localPath;
     existing.uploadedAt = new Date();
+    // 청구서 갑지 옆 고지서 모음 폴더에도 사본을 둔다(대표님 2026-12-09)
+    await copyNoticeToArchive({ round, attachment: existing, partyName, buffer: req.file.buffer, fileName: saved.fileName });
     recalcRound(round);
     await schedule.save();
     await upsertNoticeSchedule({ schedule, round, attachment: existing, partyName })
@@ -2170,10 +2174,12 @@ const attachFileToRound = async (schedule, round, req) => {
     fileHash,
     uploadedAt: new Date()
   });
+  const added = round.attachments[round.attachments.length - 1];
+  // 청구서 갑지 옆 고지서 모음 폴더에도 사본을 둔다(대표님 2026-12-09)
+  await copyNoticeToArchive({ round, attachment: added, partyName, buffer: req.file.buffer, fileName: saved.fileName });
   recalcRound(round); // 서류 금액이 범칙금·정비 항목에 바로 합산된다
   await schedule.save();
 
-  const added = round.attachments[round.attachments.length - 1];
   if (NOTICE_KINDS.includes(kind)) {
     logActivity({
       req, dept: '차량관리부', action: ACTIONS.NOTICE_REGISTER,
@@ -2605,6 +2611,7 @@ export const removeRoundAttachment = async (req, res) => {
     await schedule.save();
     // 캘린더에 걸린 납부기한도 지운다. 없는 고지서의 기한이 캘린더에 남으면 헛일을 한다.
     await Schedule.deleteOne({ 'source.key': noticeKeyOf(removed, schedule._id, round.no) });
+    await removeNoticeArchive(removed);
     res.json({
       success: true,
       round,
@@ -2870,6 +2877,7 @@ export const bulkUpdateNotices = async (req, res) => {
     let missing = 0;
     const revisedRounds = [];
     const calendarUpdates = [];
+    const archiveRemovals = []; // 목록에서 뺀 고지서의 모음 폴더 사본
 
     for (const [scheduleId, rows] of bySchedule) {
       const schedule = await BillingSchedule.findById(scheduleId);
@@ -2895,6 +2903,7 @@ export const bulkUpdateNotices = async (req, res) => {
             const att = round.attachments[r.index];
             if (!att) { missing += 1; continue; }
             calendarUpdates.push({ del: noticeKeyOf(att, schedule._id, no) });
+            archiveRemovals.push(att.toObject ? att.toObject() : att);
             round.attachments.splice(r.index, 1);
             done += 1;
             touched = true;
@@ -2930,6 +2939,7 @@ export const bulkUpdateNotices = async (req, res) => {
       if (u.del) await Schedule.deleteOne({ 'source.key': u.del });
       else await syncNoticeSchedule(u.att, u.scheduleId, u.no, u.status);
     }
+    for (const att of archiveRemovals) await removeNoticeArchive(att);
 
     const parts = [];
     if (done) parts.push(action === 'delete' ? `${done}건을 목록에서 뺐습니다.` : `${done}건을 처리했습니다.`);
@@ -3408,6 +3418,24 @@ export const toggleRoundUnpaid = async (req, res) => {
         : `${no}회차를 미납으로 처리했습니다. 붙일 수 있는 다음 청구서가 없습니다(이미 모두 발행했거나 마지막 회차).`)
       : `${no}회차 미납을 취소했습니다.${first ? ` ${first.no}회차 청구액이 ${first.after.total.toLocaleString()}원으로 돌아갑니다.` : ''}`;
     res.json({ success: true, action, no, owe, rate, nextNo: nextUnissued?.no || null, changes, round: schedule.rounds.find((r) => r.no === no), message });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * 청구서 엑셀(OneDrive '0 장기렌트 청구서 갑지'의 결제일별 5개)과 프로그램 회차의 범칙금·기타청구를 맞춰 본다.
+ * 청구서를 보내기 전 더블체크용이다. 엑셀이 기준이고 아무것도 고치지 않는다(대표님 2026-12-09).
+ *
+ * @route GET /api/billing-schedules/excel-check?month=YYYY-MM
+ */
+export const getExcelInvoiceCheck = async (req, res) => {
+  try {
+    const month = String(req.query.month || '');
+    if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ success: false, message: '달을 YYYY-MM으로 골라 주세요.' });
+    const { files, sheets } = await loadInvoiceSheets();
+    const result = await compareInvoiceSheets(month, sheets);
+    res.json({ success: true, files, ...result });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

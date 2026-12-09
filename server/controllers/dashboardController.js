@@ -18,6 +18,43 @@ const streaksOf = async (overdueRows, recordedUntil) => {
   return findStreaks(overdueRows.filter((r) => !paid.has(`${r.contract}|${r.no}`)), recordedUntil);
 };
 
+/**
+ * 대시보드 그래프 세 개에 쓰는 값(대표님 2026-12-09 새 양식).
+ * - 월별 청구액: 회차표 출금일 기준, 올해 1~12월 청구 합계
+ * - 월별 신규 출고: 차량 출고일 기준(위 '이번 달 신규 출고' 카드와 같은 기준)
+ * - 장기렌트 차종: 지금 장기렌트 중인 차를 관리번호 앞부분(Ray-024 → Ray)으로 묶는다
+ */
+const KST = '+09:00';
+const trendsOf = async (year) => {
+  const from = new Date(`${year}-01-01T00:00:00${KST}`);
+  const to = new Date(`${year + 1}-01-01T00:00:00${KST}`);
+  const [billing, deliveries, families] = await Promise.all([
+    BillingSchedule.aggregate([
+      { $unwind: '$rounds' },
+      { $match: { 'rounds.dueDate': { $gte: from, $lt: to } } },
+      { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$rounds.dueDate', timezone: KST } }, billed: { $sum: '$rounds.total' } } }
+    ]),
+    Vehicle.aggregate([
+      { $match: { deliveryDate: { $gte: from, $lt: to } } },
+      { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$deliveryDate', timezone: KST } }, count: { $sum: 1 } } }
+    ]),
+    Vehicle.find({ status: '장기렌트' }).select('code').lean()
+  ]);
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const fam = {};
+  for (const v of families) {
+    let k = String(v.code || '기타').split('-')[0].replace(/_\d+$/, '') || '기타';
+    if (/^(Benz|G63|MAYBACH)$/i.test(k)) k = 'Benz';
+    fam[k] = (fam[k] || 0) + 1;
+  }
+  return {
+    year,
+    billingByMonth: months.map((m) => ({ month: m, billed: billing.find((b) => b._id === m)?.billed || 0 })),
+    deliveriesByMonth: months.map((m) => ({ month: m, count: deliveries.find((b) => b._id === m)?.count || 0 })),
+    carFamilies: Object.entries(fam).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count)
+  };
+};
+
 // @desc    Get dashboard summary (counts via aggregation + upcoming schedule notifications)
 // @route   GET /api/dashboard/summary
 // @access  Public
@@ -420,6 +457,7 @@ export const getExecutiveSummary = async (req, res) => {
         pendingInquiries: await Inquiry.countDocuments({ status: '대기' })
       },
       activityToday: activityByDept,
+      trends: await trendsOf(Number(new Intl.DateTimeFormat('en', { timeZone: 'Asia/Seoul', year: 'numeric' }).format(now))),
       collections,
       shortTermTargets,
       expiring: {

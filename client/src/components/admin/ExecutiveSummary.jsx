@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import './dashboard.css';
+import { BillingLine, DeliveryBars, Donut, CarFamilies, MaturityTimeline, TimelineLegend } from './DashboardCharts.jsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import BasisDialog from './BasisDialog.jsx';
-import { AlertTriangle, ChevronRight, TrendingUp, Car, CalendarClock, Users, Info, Wallet, AlertOctagon } from 'lucide-react';
+import { ChevronRight, TrendingUp, Car, CalendarClock, Info, Wallet, AlertOctagon } from 'lucide-react';
 
 const API_HOST = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : `http://${window.location.hostname}:5000`);
 
@@ -28,22 +30,9 @@ const fetchExecutive = async () => {
 };
 
 const card = {
-  background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px',
-  boxShadow: 'var(--shadow-premium)', padding: '1.2rem 1.3rem'
+  background: '#fff', border: '1px solid #eef0f5', borderRadius: '16px',
+  boxShadow: '0 2px 10px rgba(31, 42, 68, .04)', padding: '20px'
 };
-
-/** 숫자 카드. 숫자 하나에 비교 기준 한 줄을 꼭 붙인다(비교가 없으면 좋은지 나쁜지 알 수 없다). 누르면 근거 표가 뜬다. */
-function Kpi({ icon, label, value, sub, onClick }) {
-  return (
-    <div style={{ ...card, display: 'flex', flexDirection: 'column', gap: '0.45rem', cursor: onClick ? 'pointer' : 'default' }} onClick={onClick} title={onClick ? '눌러서 이 숫자가 나온 근거 보기' : undefined}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>
-        <span>{label} {onClick && <span style={{ color: 'var(--primary)', fontSize: '0.75rem', marginLeft: '0.3rem' }}>근거 보기 ›</span>}</span> {icon}
-      </div>
-      <div style={{ fontSize: '1.7rem', fontWeight: 800, color: 'var(--text-bright)', lineHeight: 1.15 }}>{value}</div>
-      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{sub}</div>
-    </div>
-  );
-}
 
 const fetchBasis = async (item) => {
   const res = await fetch(`${API_HOST}/api/dashboard/executive/basis?item=${item}`);
@@ -262,7 +251,7 @@ function ShortTermTargets({ st, onOpen }) {
  * @param {object} [props.gapData] 청구 누락 계약 (대시보드가 이미 불러 온 것을 그대로 받는다)
  * @param {(tab: string) => void} props.setActiveTab 해당 화면으로 이동
  */
-function ExecutiveSummary({ gapData, setActiveTab, showToast }) {
+function ExecutiveSummary({ gapData, setActiveTab, showToast, notifications = [], canOpenBilling = false }) {
   const queryClient = useQueryClient();
   // 만기 목록에서는 처리하지 않고 표시만 한다(대표님 2026-12-08: 안내가 먼저라, 안내했는지와 고객이 고른 안만 본다).
   // 실제 연장 반영·반납·인수 처리는 계약 화면에서 한다.
@@ -356,239 +345,261 @@ function ExecutiveSummary({ gapData, setActiveTab, showToast }) {
   const fs = funnel.lastMonthSamePeriod;
   const conversion = (x) => (x.quotes ? `${Math.round((x.contracts / x.quotes) * 100)}%` : '-');
 
+  // 앞으로 7일 일정: 종류와 날짜가 같은 일정은 한 줄로 묶는다(청구서발송은 같은 날 수십 건)
+  const scheduleGroups = (() => {
+    const map = new Map();
+    for (const it of notifications || []) {
+      const key = `${ymd(it.dueDate)}|${it.type}`;
+      if (!map.has(key)) map.set(key, { key, date: it.dueDate, dDay: Math.max(0, Number(it.dDay) || 0), type: it.type, items: [] });
+      map.get(key).items.push(it);
+    }
+    return [...map.values()].sort((a, b) => a.dDay - b.dDay || a.type.localeCompare(b.type, 'ko')).slice(0, 6);
+  })();
+  const whoOf = (it) => it.targetContract?.customer?.name || it.targetVehicle?.plateNo || '';
+  const trends = data.trends;
+  const billedDelta = collections.lastMonth.billed ? ((collections.thisMonth.billed - collections.lastMonth.billed) / collections.lastMonth.billed) * 100 : null;
+  const choiceColor = { 연장: '#16a34a', 반납: '#b45309', 인수: '#7c3aed' };
+  const kpis = [
+    {
+      icon: <Car size={21} />, label: '운용 차량', value: `${fleet.operatingCount}대`, basis: 'fleet',
+      sub: <>장기 {fleet.longTerm.count} · 단기 {fleet.shortTerm.count}{fleet.accident.count ? ` · 사고대차 ${fleet.accident.count}` : ''} · 출고 대기 {fleet.waiting.count}</>
+    },
+    {
+      icon: <TrendingUp size={21} />, label: '월 렌트 매출', value: krw(fleet.operatingMonthlyRent), basis: 'rent',
+      sub: <>이번 달 신규 출고 {newDeliveries.thisMonth.count}대 (+{krw(newDeliveries.thisMonth.monthlyRent)}) · 지난달 같은 기간 {newDeliveries.lastMonthSamePeriod.count}대</>
+    },
+    {
+      icon: <Wallet size={21} />, label: '이번 달 받을 렌트료', value: krw(collections.thisMonth.billed), basis: 'collect',
+      sub: <>
+        {billedDelta !== null && <span className={`db-delta ${billedDelta >= 0 ? 'up' : 'down'}`}>{billedDelta >= 0 ? '↑' : '↓'} {Math.abs(billedDelta).toFixed(1)}%</span>}
+        지난달 대비 · {collections.thisMonth.dueCount ? `출금일 지난 ${collections.thisMonth.dueCount}회차 중 ${collections.thisMonth.dueDoneCount} 입금` : '아직 출금일 온 회차 없음'}
+      </>
+    },
+    {
+      icon: <AlertOctagon size={21} />, label: '미납', value: collections.unpaid.count ? krw(collections.unpaid.amount) : '없음', basis: 'unpaid',
+      sub: <>미납 처리한 회차 {collections.unpaid.count}건 · 입금 기록 없는 지난 회차 {collections.unconfirmed.count}건</>
+    }
+  ];
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
-      {/* 한 줄 요약 */}
-      <div style={{ ...card, display: 'flex', gap: '1.2rem', flexWrap: 'wrap', alignItems: 'center', padding: '0.9rem 1.3rem' }}>
-        <span style={{ fontWeight: 800, color: 'var(--text-bright)' }}>
-          {ymd(data.asOf)} ({WEEKDAY[today.getDay()]})
+    <div className="db">
+      {/* 머리줄 */}
+      <div className="db-head db-full">
+        <span className="db-mut" style={{ fontSize: 13 }}>{ymd(data.asOf)} ({WEEKDAY[today.getDay()]}) · 입금 기록 기준일 {recordedUntil}</span>
+        <span className="db-status" style={{ marginLeft: 'auto', background: todos.length ? '#fdeeee' : '#e7f6ee', color: todos.length ? '#e5484d' : '#2f9e6b' }}>
+          {todos.length ? `챙길 일 ${todos.length}건` : '챙길 일 없음'}
         </span>
-        <span style={{ color: todos.length ? '#b45309' : '#15803d', fontWeight: 700 }}>
-          {todos.length ? `⚠ 챙길 일 ${todos.length}건` : '✓ 챙길 일 없음'}
-        </span>
-        <span style={{ color: 'var(--text-muted)' }}>운용 {fleet.operatingCount}대 · 월 렌트 {krw(fleet.operatingMonthlyRent)}</span>
-        <span style={{ color: 'var(--text-muted)' }}>90일 내 만기 {expiring.count}건</span>
       </div>
 
-      {/* 핵심 숫자 */}
-      {/* 6개라 넓은 화면에서 3개씩 두 줄로 놓는다(5+1로 남지 않게) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(max(260px, 30%), 1fr))', gap: '1rem' }}>
-        <Kpi
-          icon={<TrendingUp size={18} style={{ color: 'var(--primary)' }} />}
-          label="월 렌트 매출"
-          value={krw(fleet.operatingMonthlyRent)}
-          sub={<>
-            운용 중인 차량의 월 렌트료 합계<br />
-            이번 달 신규 출고 {newDeliveries.thisMonth.count}대 (+{krw(newDeliveries.thisMonth.monthlyRent)})
-            · 지난달 같은 기간 {newDeliveries.lastMonthSamePeriod.count}대
-          </>}
-          onClick={() => setBasis('rent')}
-        />
-        <Kpi
-          icon={<Car size={18} style={{ color: '#2563eb' }} />}
-          label="운용 차량"
-          value={`${fleet.operatingCount}대`}
-          sub={<>
-            장기 {fleet.longTerm.count} · 단기 {fleet.shortTerm.count}{fleet.accident.count ? ` · 사고대차 ${fleet.accident.count}` : ''}<br />
-            출고 대기 {fleet.waiting.count}대 (월 {krw(fleet.waiting.monthlyRent)} 예정)
-          </>}
-          onClick={() => setBasis('fleet')}
-        />
-        <Kpi
-          icon={<Wallet size={18} style={{ color: '#15803d' }} />}
-          label="이번 달 받을 렌트료"
-          value={krw(collections.thisMonth.billed)}
-          sub={<>
-            {collections.thisMonth.dueCount
-              ? `출금일 지난 ${collections.thisMonth.dueCount}회차 중 ${collections.thisMonth.dueDoneCount}회차 입금 (${Math.round((collections.thisMonth.rate || 0) * 100)}%)`
-              : '아직 출금일이 온 회차가 없습니다'}<br />
-            입금 기록 기준일 {recordedUntil} · 그 뒤 입금은 갑지 최신화나 입금 입력 후 반영
-          </>}
-          onClick={() => setBasis('collect')}
-        />
-        <Kpi
-          icon={<AlertOctagon size={18} style={{ color: '#b91c1c' }} />}
-          label="미납"
-          value={collections.unpaid.count ? krw(collections.unpaid.amount) : '없음'}
-          sub={<>
-            미납으로 처리한 회차 {collections.unpaid.count}건<br />
-            입금 기록 없는 지난 회차 {collections.unconfirmed.count}건 ({krw(collections.unconfirmed.amount)}) — 확인 필요
-          </>}
-          onClick={() => setBasis('unpaid')}
-        />
-        <Kpi
-          icon={<Users size={18} style={{ color: '#7c3aed' }} />}
-          label="이번 달 영업"
-          value={`계약 ${f.contracts}건`}
-          sub={<>
-            문의 {f.inquiries} → 견적 {f.quotes} → 계약 {f.contracts}<br />
-            지난달 같은 기간 {fs.contracts}건 · 지난달 전체 견적 {fl.quotes} → 계약 {fl.contracts}
-          </>}
-          onClick={() => setBasis('sales')}
-        />
-        <Kpi
-          icon={<CalendarClock size={18} style={{ color: '#b45309' }} />}
-          label="90일 내 만기"
-          value={`${expiring.count}건`}
-          sub={expiring.count ? <>
-            월 {krw(expiring.monthlyRent)} 규모 — 재계약하면 이어지는 매출<br />
-            {Object.entries(expiring.byMonth).map(([m, n]) => `${Number(m.slice(5))}월 ${n}건`).join(' · ')}
-          </> : '90일 안에 끝나는 계약이 없습니다'}
-          onClick={() => setBasis('expiring')}
-        />
-      </div>
-
-      {/* 챙길 일 */}
-      <div style={{ ...card }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 800, marginBottom: '0.6rem', color: 'var(--text-bright)' }}>
-          <AlertTriangle size={17} style={{ color: '#b45309' }} /> 챙길 일
-        </div>
-        {todos.length === 0 ? (
-          <div style={{ color: '#15803d', fontSize: '0.9rem' }}>지금 확인할 위험 신호가 없습니다.</div>
-        ) : todos.map((t) => (
-          <div
-            key={t.text}
-            onClick={() => setActiveTab(t.tab)}
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', padding: '0.55rem 0.2rem', borderTop: '1px solid var(--border-color)', cursor: 'pointer', color: toneColor[t.tone], fontWeight: 600, fontSize: '0.9rem' }}
-          >
-            <span>· {t.text}</span>
-            <ChevronRight size={15} />
+      {/* 핵심 숫자 네 개. 누르면 근거 표 */}
+      <div className="db-kpis db-full">
+        {kpis.map((k) => (
+          <div key={k.label} className="db-card db-kpi click" onClick={() => setBasis(k.basis)} title="눌러서 이 숫자가 나온 근거 보기">
+            <div className="ic">{k.icon}</div>
+            <div style={{ minWidth: 0 }}>
+              <div className="lb">{k.label}</div>
+              <div className="v">{k.value}</div>
+              <div className="s">{k.sub}</div>
+            </div>
           </div>
         ))}
       </div>
 
-      {/* 단기렌트 월 목표 달성 */}
-      {st && st.rows.length > 0 && <ShortTermTargets st={st} onOpen={() => setActiveTab('ledgers')} />}
+      {/* 왼쪽 넓은 칸 */}
+      <div className="db-col">
+        <div className="db-row2">
+          <div className="db-card">
+            <div className="db-ch"><h3>월별 청구액</h3><span className="db-chip">{trends?.year || today.getFullYear()}년 · 회차표 출금일 기준</span></div>
+            <BillingLine rows={trends?.billingByMonth} />
+          </div>
+          <div className="db-card click" onClick={() => setBasis('fleet')} title="눌러서 차량 목록 보기">
+            <div className="db-ch"><h3>차량 현황</h3><span className="db-chip">오늘</span></div>
+            <Donut label="운용·대기 차량" parts={[
+              ['장기렌트', fleet.longTerm.count, '#1f2a44'],
+              ['단기렌트', fleet.shortTerm.count, '#e5484d'],
+              ...(fleet.accident.count ? [['사고대차', fleet.accident.count, '#f0a35e']] : []),
+              ['출고 대기', fleet.waiting.count, '#cfd6e4']
+            ]} />
+          </div>
+        </div>
+
+        <div className="db-row2">
+          <div className="db-card">
+            <div className="db-ch"><h3>월별 신규 출고</h3><span className="db-chip">{trends?.year || today.getFullYear()}년 · 차량 출고일 기준</span></div>
+            <DeliveryBars rows={trends?.deliveriesByMonth} />
+          </div>
+          <div className="db-card">
+            <div className="db-ch"><h3>챙길 일</h3><span className="db-mut">돈이 걸린 순</span></div>
+            {todos.length === 0 ? (
+              <div style={{ color: '#2f9e6b', fontSize: 13 }}>지금 확인할 위험 신호가 없습니다.</div>
+            ) : todos.map((t) => (
+              <div key={t.text} className="db-todo" onClick={() => setActiveTab(t.tab)} style={{ color: toneColor[t.tone] }}>
+                <div className="ti">!</div>
+                <div className="tx">{t.text}</div>
+                <ChevronRight size={15} color="#8a93a7" />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* 다가오는 만기 */}
+        <div className="db-card">
+          <div className="db-ch">
+            <h3>다가오는 만기 <span className="db-mut" style={{ fontWeight: 500 }}>90일 · {expiring.count}건 · 월 {krw(expiring.monthlyRent)}</span></h3>
+            <span className="db-mut">안내 {expiring.items.filter((it) => it.notice).length}/{expiring.items.length}건 · 고객을 누르면 만기 비교표 · <button type="button" className="db-link" onClick={() => setBasis('expiring')}>근거 보기 ›</button></span>
+          </div>
+          {expiring.items.length === 0 ? (
+            <div className="db-mut" style={{ fontSize: 13 }}>90일 안에 끝나는 계약이 없습니다.</div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="db-table">
+                <thead>
+                  <tr><th>남은 날</th><th>고객</th><th>차량</th><th>만기일</th><th style={{ textAlign: 'right' }}>월 렌트료</th><th style={{ textAlign: 'right' }}>안내 · 고객 선택</th></tr>
+                </thead>
+                <tbody>
+                  {expiring.items.slice(0, allExpiring ? undefined : 10).map((it) => (
+                    <tr key={it._id}>
+                      <td style={{ fontWeight: 800, whiteSpace: 'nowrap', color: it.dDay <= 7 ? '#e5484d' : it.dDay <= 30 ? '#b45309' : '#8a93a7' }}>D-{it.dDay}</td>
+                      <td><button type="button" className="db-party" onClick={() => openMaturityQuote(it)} title="견적서 > 계약 만기 처리에서 이 차로 비교표를 만듭니다">{it.partyName}</button></td>
+                      <td>{it.carModel}{it.plateNo && <span className="db-plate">{it.plateNo}</span>}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{ymd(it.endDate).replace(/-/g, '.')}</td>
+                      <td className="num">{it.monthlyFee ? krw(it.monthlyFee) : '-'}</td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {/* 안내했는지: 누르면 표시·해제. 인수 안내 메일을 보내면 저절로 표시된다 */}
+                        <button type="button" className="db-pill" disabled={marking === `${it._id}:notice`} onClick={() => markNotice(it)}
+                          title={it.notice ? `${ymd(it.notice.at)} ${it.notice.by || ''} · ${it.notice.via || ''} (다시 누르면 지웁니다)` : '고객에게 만기 안내를 했으면 누르세요'}
+                          style={{ borderColor: it.notice ? '#1f2a44' : '#cfd6e4', background: it.notice ? '#1f2a44' : '#fff', color: it.notice ? '#fff' : '#8a93a7', marginRight: 6 }}>
+                          {it.notice ? `안내함 ${mmdd(it.notice.at)}` : '안내 전'}
+                        </button>
+                        {/* 고객이 고른 안: 하나만. 같은 것을 다시 누르면 지운다 */}
+                        {['연장', '반납', '인수'].map((opt) => {
+                          const on = it.choice?.option === opt;
+                          const color = choiceColor[opt];
+                          return (
+                            <button key={opt} type="button" className="db-pill" disabled={marking === `${it._id}:${opt}`} onClick={() => markChoice(it, opt)}
+                              title={on ? `${it.choice.label || opt}${it.choice.decidedAt ? ` · ${ymd(it.choice.decidedAt)}` : ''} (다시 누르면 지웁니다)` : `${opt}(으)로 표시`}
+                              style={{ borderColor: color, color: on ? '#fff' : color, background: on ? color : '#fff', opacity: it.choice && !on ? 0.4 : 1 }}>
+                              {opt}
+                            </button>
+                          );
+                        })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {expiring.items.length > 10 && (
+                <button type="button" className="db-link" style={{ marginTop: 8 }} onClick={() => setAllExpiring((v) => !v)}>
+                  {allExpiring ? '10건만 보기' : `외 ${expiring.items.length - 10}건 모두 보기`}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 오른쪽 좁은 칸 */}
+      <div className="db-col">
+        <div className="db-card">
+          <div className="db-ch"><h3>이번 달 영업</h3><button type="button" className="db-link" onClick={() => setBasis('sales')}>근거 보기 ›</button></div>
+          <div className="db-funnel">
+            {[['문의', f.inquiries, fs.inquiries], ['견적', f.quotes, fs.quotes], ['계약', f.contracts, fs.contracts]].map(([name, v, last]) => (
+              <div key={name} className="db-fu"><span>{name}</span><b>{v}<small className="db-mut" style={{ fontWeight: 500 }}> / 지난달 같은 기간 {last}</small></b></div>
+            ))}
+            <div className="db-mut" style={{ padding: '0 4px' }}>지난달 전체 견적 {fl.quotes} → 계약 {fl.contracts} (전환 {conversion(fl)})</div>
+            {funnel.pendingInquiries > 0 && (
+              <button type="button" className="db-btn-red" onClick={() => setActiveTab('inquiries')}>답하지 않은 문의 {funnel.pendingInquiries}건 보기</button>
+            )}
+          </div>
+        </div>
+
+        <div className="db-card">
+          <div className="db-ch"><h3>장기렌트 차종</h3><span className="db-mut">{fleet.longTerm.count}대</span></div>
+          <CarFamilies rows={trends?.carFamilies} />
+        </div>
+
+        <div className="db-card">
+          <div className="db-ch"><h3>다가오는 일정</h3><span className="db-mut">7일</span></div>
+          {scheduleGroups.length === 0 ? (
+            <div className="db-mut" style={{ fontSize: 13 }}>7일 안에 잡힌 일정이 없습니다.</div>
+          ) : scheduleGroups.map((g) => (
+            <div key={g.key} className="db-act" onClick={() => setActiveTab(g.type === '청구서발송' && canOpenBilling ? 'billing' : 'calendar')}>
+              <div className="ic">{g.type === '청구서발송' ? <Wallet size={15} /> : <CalendarClock size={15} />}</div>
+              <div style={{ minWidth: 0 }}>
+                <b>{g.type} {g.items.length}건</b> <span className="db-mut">{g.dDay === 0 ? '오늘' : `D-${g.dDay}`}</span>
+                <div className="db-mut">
+                  {mmdd(g.date)} · {g.items.slice(0, 2).map(whoOf).filter(Boolean).join(', ')}{g.items.length > 2 ? ` 외 ${g.items.length - 2}` : ''}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 만기 일정판 */}
+      {expiring.items.length > 0 && (
+        <div className="db-card db-full">
+          <div className="db-ch">
+            <h3>만기 일정판</h3>
+            <TimelineLegend />
+          </div>
+          <MaturityTimeline items={expiring.items} asOf={data.asOf} onPick={openMaturityQuote} />
+        </div>
+      )}
 
       {/* 입금 기록이 끊긴 계약 */}
       {collections.streaks.length > 0 && (
-        <div style={{ ...card }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <span style={{ fontWeight: 800, color: 'var(--text-bright)' }}>
-              입금 기록이 끊긴 계약 ({collections.streakCount}건){' '}
-              <button type="button" onClick={() => setBasis('streaks')} style={{ border: 'none', background: 'none', color: 'var(--primary)', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', padding: 0 }}>근거 보기 ›</button>
-            </span>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              실제 미납이거나, 재계약 등으로 원장과 회차표가 연결되지 않은 경우입니다 · {recordedUntil}까지 기록 기준
-            </span>
+        <div className="db-card db-full">
+          <div className="db-ch">
+            <h3>입금 기록이 끊긴 계약 ({collections.streakCount}건) <button type="button" className="db-link" onClick={() => setBasis('streaks')}>근거 보기 ›</button></h3>
+            <span className="db-mut">실제 미납이거나, 재계약 등으로 원장과 회차표가 연결되지 않은 경우입니다 · {recordedUntil}까지 기록 기준</span>
           </div>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+            <table className="db-table">
               <tbody>
                 {collections.streaks.map((it) => (
-                  <tr key={it.contractId} onClick={() => setBasis('streaks')} title="눌러서 근거 보기" style={{ borderTop: '1px solid var(--border-color)', cursor: 'pointer' }}>
-                    <td style={{ padding: '0.45rem', fontWeight: 600 }}>{it.partyName}</td>
-                    <td style={{ padding: '0.45rem', color: 'var(--text-muted)' }}>{it.contractNo} · {it.carModel} {it.plateNo}</td>
-                    <td style={{ padding: '0.45rem', whiteSpace: 'nowrap', color: '#b45309', fontWeight: 700 }}>{ymd(it.sinceDueDate)} 출금분부터 {it.months}회차 연속</td>
-                    <td style={{ padding: '0.45rem', whiteSpace: 'nowrap', textAlign: 'right' }}>{krw(it.amount)}</td>
+                  <tr key={it.contractId} onClick={() => setBasis('streaks')} title="눌러서 근거 보기" style={{ cursor: 'pointer' }}>
+                    <td style={{ fontWeight: 700 }}>{it.partyName}</td>
+                    <td className="db-mut">{it.contractNo} · {it.carModel} {it.plateNo}</td>
+                    <td style={{ whiteSpace: 'nowrap', color: '#b45309', fontWeight: 700 }}>{ymd(it.sinceDueDate)} 출금분부터 {it.months}회차 연속</td>
+                    <td className="num">{krw(it.amount)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             {collections.streakCount > collections.streaks.length && (
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>외 {collections.streakCount - collections.streaks.length}건</div>
+              <div className="db-mut" style={{ marginTop: 6 }}>외 {collections.streakCount - collections.streaks.length}건</div>
             )}
           </div>
         </div>
       )}
 
-      {/* 다가오는 만기 */}
-      <div style={{ ...card }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
-          <span style={{ fontWeight: 800, color: 'var(--text-bright)' }}>다가오는 만기 (90일)</span>
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-            가까운 순 · 안내 {expiring.items.filter((it) => it.notice).length}/{expiring.items.length}건 · 표시만 합니다(처리는 계약 화면에서) · 계약사를 누르면 만기 비교표
-          </span>
-        </div>
-        {expiring.items.length === 0 ? (
-          <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>90일 안에 끝나는 계약이 없습니다.</div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-              <tbody>
-                {expiring.items.slice(0, allExpiring ? undefined : 10).map((it) => (
-                  <tr key={it._id} style={{ borderTop: '1px solid var(--border-color)' }}>
-                    <td style={{ padding: '0.45rem', whiteSpace: 'nowrap', fontWeight: 700, color: it.dDay <= 30 ? '#b45309' : 'var(--text-muted)' }}>D-{it.dDay}</td>
-                    <td style={{ padding: '0.45rem', fontWeight: 600 }}>
-                      <button type="button" onClick={() => openMaturityQuote(it)} title="견적서 > 계약 만기 처리에서 이 차로 비교표를 만듭니다"
-                        style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontWeight: 700, color: 'var(--primary)', textDecoration: 'underline', textUnderlineOffset: '3px', textAlign: 'left', fontSize: 'inherit' }}>
-                        {it.partyName}
-                      </button>
-                    </td>
-                    <td style={{ padding: '0.45rem', color: 'var(--text-muted)' }}>{it.carModel} {it.plateNo}</td>
-                    <td style={{ padding: '0.45rem', whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>{ymd(it.endDate)}</td>
-                    <td style={{ padding: '0.45rem', whiteSpace: 'nowrap', textAlign: 'right' }}>{it.monthlyFee ? `월 ${krw(it.monthlyFee)}` : '-'}</td>
-                    <td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      {/* 안내했는지: 누르면 표시·해제. 인수 안내 메일을 보내면 저절로 표시된다 */}
-                      <button
-                        type="button"
-                        disabled={marking === `${it._id}:notice`}
-                        onClick={() => markNotice(it)}
-                        title={it.notice ? `${ymd(it.notice.at)} ${it.notice.by || ''} · ${it.notice.via || ''} (다시 누르면 지웁니다)` : '고객에게 만기 안내를 했으면 누르세요'}
-                        style={{ border: `1px solid ${it.notice ? '#2563eb' : '#9ca3af'}`, color: it.notice ? '#fff' : '#6b7280', background: it.notice ? '#2563eb' : '#fff', borderRadius: '6px', padding: '0.2rem 0.55rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', marginRight: '0.5rem' }}
-                      >
-                        {it.notice ? `안내함 ${mmdd(it.notice.at)}` : '안내 전'}
-                      </button>
-                      {/* 고객이 고른 안: 연장·반납·인수 중 하나만 표시. 같은 것을 다시 누르면 지운다 */}
-                      {[['연장', '#16a34a'], ['반납', '#b45309'], ['인수', '#7c3aed']].map(([opt, color]) => {
-                        const on = it.choice?.option === opt;
-                        return (
-                          <button
-                            key={opt}
-                            type="button"
-                            disabled={marking === `${it._id}:${opt}`}
-                            onClick={() => markChoice(it, opt)}
-                            title={on ? `${it.choice.label || opt}${it.choice.decidedAt ? ` · ${ymd(it.choice.decidedAt)}` : ''} (다시 누르면 지웁니다)` : `${opt}(으)로 표시`}
-                            style={{ marginLeft: '0.25rem', border: `1px solid ${color}`, color: on ? '#fff' : color, background: on ? color : '#fff', borderRadius: '6px', padding: '0.2rem 0.55rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', opacity: it.choice && !on ? 0.45 : 1 }}
-                          >
-                            {opt}
-                          </button>
-                        );
-                      })}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {expiring.items.length > 10 && (
-              <button type="button" onClick={() => setAllExpiring((v) => !v)}
-                style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontSize: '0.78rem', color: 'var(--primary)', marginTop: '0.4rem' }}>
-                {allExpiring ? '10건만 보기' : `외 ${expiring.items.length - 10}건 모두 보기`}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {basis && <ExecBasis item={basis} data={data} onClose={() => setBasis(null)} go={setActiveTab} />}
-
+      {/* 단기렌트 월 목표 달성 */}
+      {st && st.rows.length > 0 && <div className="db-full"><ShortTermTargets st={st} onOpen={() => setActiveTab('ledgers')} /></div>}
 
       {/* 부서별 오늘 한 일 (활동 기록) */}
-      <div style={{ ...card }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
-          <span style={{ fontWeight: 800, color: 'var(--text-bright)' }}>부서별 오늘 한 일</span>
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>프로그램에서 처리한 일만 셉니다 · 18:30 일일 보고와 같은 집계</span>
-        </div>
+      <div className="db-card db-full">
+        <div className="db-ch"><h3>부서별 오늘 한 일</h3><span className="db-mut">프로그램에서 처리한 일만 셉니다 · 18:30 일일 보고와 같은 집계</span></div>
         {(data.activityToday || []).length === 0 ? (
-          <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>오늘 프로그램에서 처리한 일이 아직 없습니다.</div>
+          <div className="db-mut" style={{ fontSize: 13 }}>오늘 프로그램에서 처리한 일이 아직 없습니다.</div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.6rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
             {data.activityToday.map((d) => (
-              <div key={d.dept} style={{ background: 'var(--bg-main)', borderRadius: '8px', padding: '0.6rem 0.8rem' }}>
-                <div style={{ fontWeight: 700, fontSize: '0.85rem', marginBottom: '0.2rem' }}>{d.dept}</div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.6 }}>
-                  {d.actions.map((a) => `${a.action} ${a.count}건`).join(' · ')}
-                </div>
+              <div key={d.dept} style={{ background: '#f6f8fc', borderRadius: 10, padding: '10px 13px' }}>
+                <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 3 }}>{d.dept}</div>
+                <div className="db-mut" style={{ lineHeight: 1.6 }}>{d.actions.map((a) => `${a.action} ${a.count}건`).join(' · ')}</div>
               </div>
             ))}
           </div>
         )}
       </div>
 
-      <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'flex-start', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-        <Info size={14} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
-        입금은 자금팀 원장(정산 리스트)에서 옮긴 기록과 프로그램의 입금 입력을 합친 것입니다({recordedUntil}까지). 차량별 손익은 재계약 구간을 합쳐 계산하도록 고친 뒤 추가됩니다.
+      <div className="db-full db-mut" style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+        <Info size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+        입금은 자금팀 원장(정산 리스트)에서 옮긴 기록과 프로그램의 입금 입력을 합친 것입니다({recordedUntil}까지). 월별 청구액은 회차표 청구 합계(범칙금·이자 포함)입니다.
       </div>
+
+      {basis && <ExecBasis item={basis} data={data} onClose={() => setBasis(null)} go={setActiveTab} />}
     </div>
   );
 }

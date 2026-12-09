@@ -224,7 +224,15 @@ function DashboardView({ setActiveTab, showToast, currentUser }) {
   return (
     <div className="dashboard-view-container fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       
-      {isExecutive && <ExecutiveSummary gapData={gapData} setActiveTab={setActiveTab} showToast={showToast} />}
+      {isExecutive && (
+        <ExecutiveSummary
+          gapData={gapData}
+          setActiveTab={setActiveTab}
+          showToast={showToast}
+          notifications={notifications}
+          canOpenBilling={currentUser?.financeTeam === true}
+        />
+      )}
       {/* 회사 장부(급여·대표 차입금)가 들어간 값이라 관리자에게만 */}
       {isExecutive && <MoneyFlowCard showToast={showToast} />}
 
@@ -405,13 +413,13 @@ function DashboardView({ setActiveTab, showToast, currentUser }) {
       </div>
       )}
 
-      {/* 임박 일정 알림 - 종류·날짜가 같은 일정은 한 줄로 묶는다 */}
-      <UpcomingSchedulesPanel
+      {/* 임박 일정 알림 - 종류·날짜가 같은 일정은 한 줄로 묶는다. 대표 화면은 오른쪽 '다가오는 일정' 칸에 있다 */}
+      {!isExecutive && <UpcomingSchedulesPanel
         notifications={notifications}
         canOpenBilling={currentUser?.financeTeam === true}
         setActiveTab={setActiveTab}
         onComplete={handleCompleteSchedule}
-      />
+      />}
 
     </div>
   );

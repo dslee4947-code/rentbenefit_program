@@ -32,3 +32,33 @@ export const ledgerRentPaymentsOf = async (contractId) => {
   }
   return [...byNo.values()].sort((a, b) => a.no - b.no);
 };
+
+/**
+ * 여러 계약을 한 번에: 갑지에 렌트료 입금이 적힌 회차 열쇠('계약id|회차') 모음.
+ *
+ * 대시보드 "입금 기록이 끊긴 계약"은 회차표의 '입금완료'만 보고 고른다. 자금팀이 회차표를 늦게 찍으면
+ * 돈이 들어온 계약까지 끊긴 계약으로 뜬다(2026-12-09: 카멜 11/30 입금을 찍자 11/25 출금분 10건이 한꺼번에 뜸).
+ * 갑지에 그 회차 입금이 있으면 끊긴 것으로 보지 않는다.
+ * @param {Array<string>} contractIds
+ * @returns {Promise<Set<string>>}
+ */
+export const ledgerPaidRoundKeys = async (contractIds) => {
+  const ids = [...new Set((contractIds || []).map(String))];
+  const keys = new Set();
+  if (!ids.length) return keys;
+  const ledgers = await VehicleLedger.find({ $or: [{ contract: { $in: ids } }, { 'contractPeriods.contract': { $in: ids } }] })
+    .select('contract contractPeriods entries.side entries.category entries.round entries.amount entries.periodSeq')
+    .lean();
+  for (const l of ledgers) {
+    const periods = l.contractPeriods || [];
+    // 구간 번호 → 그 구간의 계약
+    const seqToContract = new Map(periods.filter((p) => p.contract).map((p) => [p.seq || 1, String(p.contract)]));
+    if (!periods.length && l.contract) seqToContract.set(1, String(l.contract));
+    for (const e of l.entries || []) {
+      if (e.side !== '입금' || e.category !== '렌트료' || !(e.round > 0) || !(Number(e.amount) > 0)) continue;
+      const contract = seqToContract.get(e.periodSeq || 1);
+      if (contract && ids.includes(contract)) keys.add(`${contract}|${e.round}`);
+    }
+  }
+  return keys;
+};

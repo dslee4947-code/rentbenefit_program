@@ -10,6 +10,13 @@ import { resolveScheduleInputs } from './billingScheduleController.js';
 import { buildShortTermReport } from '../utils/shortTermReport.js';
 import VehicleLedger from '../models/VehicleLedger.js';
 import { findStreaks, rentDepositsOf, verdictOf } from '../utils/paymentStreaks.js';
+import { ledgerPaidRoundKeys } from '../utils/ledgerRentPaid.js';
+
+/** 갑지에 입금이 적힌 회차는 빼고 끊긴 계약을 찾는다(회차표 '입금완료'를 늦게 찍어도 돈이 들어온 계약은 뜨지 않게) */
+const streaksOf = async (overdueRows, recordedUntil) => {
+  const paid = await ledgerPaidRoundKeys(overdueRows.map((r) => r.contract));
+  return findStreaks(overdueRows.filter((r) => !paid.has(`${r.contract}|${r.no}`)), recordedUntil);
+};
 
 // @desc    Get dashboard summary (counts via aggregation + upcoming schedule notifications)
 // @route   GET /api/dashboard/summary
@@ -284,7 +291,7 @@ export const getExecutiveSummary = async (req, res) => {
 
     // 기록이 있는 기간 안에서 연속 두 회차 이상 입금 기록이 없는 계약(utils/paymentStreaks.js).
     // 실제 미납이거나, 원장이 회차표와 연결되지 않아 기록이 빠진 경우다. 어느 쪽이든 자금팀이 확인할 일이다.
-    const streaks = findStreaks(overdueRows, recordedUntil);
+    const streaks = await streaksOf(overdueRows, recordedUntil);
     const streakContracts = await Contract.find({ _id: { $in: streaks.slice(0, 10).map((x) => x.contractId) } })
       .select('contractNo companyId customer vehicle')
       .populate('companyId', 'name').populate('customer', 'name').populate('vehicle', 'carModel plateNo')
@@ -550,7 +557,7 @@ export const getExecutiveBasis = async (req, res) => {
         ])
       ]);
       const recordedUntil = lastPaid[0]?.at ? new Date(lastPaid[0].at) : today;
-      const streaks = findStreaks(overdue, recordedUntil);
+      const streaks = await streaksOf(overdue, recordedUntil);
       const ids = streaks.map((x) => x.contractId);
       const [contracts, ledgers] = await Promise.all([
         Contract.find({ _id: { $in: ids } })

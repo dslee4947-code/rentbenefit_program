@@ -31,7 +31,7 @@ const todayYmd = () => kstYmd(new Date());
 
 const emptyCar = () => ({
   vehicleId: '', contractId: '', customerId: '', companyId: '', partyType: '법인',
-  partyName: '', carModel: '', plateNo: '', options: '', registrationDate: '', cc: '', fuelType: '',
+  partyName: '', carModel: '', plateNo: '', options: '', registrationDate: '', cc: '', fuelType: '', exteriorColor: '', interiorColor: '',
   usedPrice: '', newCarPrice: '', startDate: '', currentMonthlyFee: 0, currentTakeover: 0,
   contractNo: '', contractEnd: '', currentDeposit: 0, currentAdvance: 0
 });
@@ -273,6 +273,8 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
       registrationDate: kstYmd(v.registrationDate),
       cc: v.cc || '',
       fuelType: v.fuelType || '',
+      exteriorColor: v.exteriorColor || '',
+      interiorColor: v.interiorColor || '',
       usedPrice: v.takeoverPrice || '',
       newCarPrice,
       // 계약 만기일(저장값은 기간 다음 날 = 연장 시작일)
@@ -619,6 +621,8 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
           {field('최초등록일', <input type="date" max="9999-12-31" value={car.registrationDate} onChange={(e) => setCarField({ registrationDate: e.target.value })} style={input} />)}
           {field('배기량(cc)', <input type="number" value={car.cc} onChange={(e) => setCarField({ cc: e.target.value })} style={input} />)}
           {field('연료', <input value={car.fuelType} onChange={(e) => setCarField({ fuelType: e.target.value })} style={input} />)}
+          {field('외장 색상', <input value={car.exteriorColor || ''} onChange={(e) => setCarField({ exteriorColor: e.target.value })} style={input} />)}
+          {field('내장 색상', <input value={car.interiorColor || ''} onChange={(e) => setCarField({ interiorColor: e.target.value })} style={input} />)}
           {field(K.priceLabel, <MoneyInput value={car.usedPrice} onChange={(e) => setCarField({ usedPrice: e.target.value })} style={input} />)}
           {field('신차가격 (자차 보험비 기준)', <MoneyInput value={car.newCarPrice} onChange={(e) => setCarField({ newCarPrice: e.target.value })} style={input} />)}
           {field(K.startLabel, <input type="date" max="9999-12-31" value={car.startDate} onChange={(e) => setCarField({ startDate: e.target.value })} style={input} />)}
@@ -1015,7 +1019,7 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
       <div className="print-fit-scroll m-fit-outer" ref={sheetOuterRef} style={{ overflowX: 'auto', ...fit.outer }}>
         <div ref={sheetRef} className={`used-rent-print-area print-fit m-doc${fit.outer ? ' m-fitted' : ''}`}
           style={{ width: `${SHEET_WIDTH_PX}px`, height: `${SHEET_HEIGHT_PX}px`, margin: '0 auto', background: '#fff', padding: `${SHEET_MARGIN_PX}px`, color: '#000', fontFamily: "'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif", fontSize: '12.16px', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', overflow: 'hidden', boxShadow: '0 0 0 1px var(--border-color)', ...fit.inner }}>
-          <UsedRentSheet kind={kind} car={car} rows={sheetRows} ageLimit={ageLimit} remark={remark} createdBy={createdBy} />
+          <UsedRentSheet kind={kind} car={car} rows={sheetRows} remark={remark} createdBy={createdBy} />
         </div>
       </div>
       </div>
@@ -1059,18 +1063,21 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
 
 /**
  * 고객에게 건네는 중고렌트 견적서 한 장. 엑셀 '고객용' 시트와 같은 항목을 장기렌터카 견적서 모양으로 그린다.
- * 신차 견적서의 예상납기·색상 자리에 차량번호·최초등록일과 계약 가능 기간(차령 한도)을 넣었다.
- * 계약 연장 견적서는 계약 가능 기간 대신 연장 시작일을 넣는다.
+ * 신차 견적서의 예상납기·색상 자리에 차량번호와 색상(외장/내장)을 넣는다. 차량가격 칸은 신차가격이다.
+ * 계약 연장 견적서는 색상 대신 연장 시작일과 최초등록일을 넣고, 차량가격 칸은 현재 인수가다.
  */
-function UsedRentSheet({ kind, car, rows, ageLimit, remark, createdBy }) {
+function UsedRentSheet({ kind, car, rows, remark, createdBy }) {
   const K = USED_KINDS[kind] || USED_KINDS.중고렌트;
   const isExt = kind === '계약연장';
   const cellHead = { background: '#dcdcdc', padding: '4px 6px', fontWeight: '700', border: '1px solid #000', textAlign: 'center' };
   const cell = { padding: '4px 6px', border: '1px solid #000' };
   const today = todayYmd();
   const first = rows[0];
-  const used = Number(car.usedPrice) || 0;
-  const rate = (n) => (used > 0 ? `${Math.round((n / used) * 100)}%` : '-');
+  // 중고렌트 견적서에는 중고차 가격(평가액) 대신 신차가격을 찍는다. 중고차 가격은 계산에만 쓴다(대표님 2026-12-14).
+  // 보증금·선수금·인수가 비율도 견적서에 찍힌 차량가격(신차가격) 기준으로 맞춘다.
+  const sheetPrice = isExt ? Number(car.usedPrice) || 0 : Number(car.newCarPrice) || 0;
+  const rate = (n) => (sheetPrice > 0 ? `${Math.round((n / sheetPrice) * 100)}%` : '-');
+  const colorText = [car.exteriorColor && `외장 ${car.exteriorColor}`, car.interiorColor && `내장 ${car.interiorColor}`].filter(Boolean).join(' / ');
   const quoteNo = `RU-${today.replace(/-/g, '').substring(2)}-${String(Math.max(0, Math.round((first?.calc.profit || 0) / 10000))).padStart(3, '0')}`;
 
   return (
@@ -1086,17 +1093,13 @@ function UsedRentSheet({ kind, car, rows, ageLimit, remark, createdBy }) {
           <tbody>
             <tr><td style={{ ...cellHead, width: '25%' }}>고객명</td><td style={{ ...cell, fontWeight: '700', fontSize: '12.48px' }}>{car.partyName || '-'} 귀하</td></tr>
             <tr><td style={cellHead}>차종</td><td style={{ ...cell, fontWeight: '600', fontSize: '11.52px' }}>{car.carModel || '차종 미입력'}</td></tr>
-            <tr><td style={cellHead}>차량번호</td><td style={{ ...cell, fontWeight: '700' }}>{car.plateNo || '-'}{car.registrationDate ? <span style={{ fontWeight: 500, fontSize: '11.2px' }}> (최초등록 {car.registrationDate})</span> : null}</td></tr>
+            <tr><td style={cellHead}>차량번호</td><td style={{ ...cell, fontWeight: '700' }}>{car.plateNo || '-'}{isExt && car.registrationDate ? <span style={{ fontWeight: 500, fontSize: '11.2px' }}> (최초등록 {car.registrationDate})</span> : null}</td></tr>
             {/* 연장 견적서에는 계약 가능 기간(차령 한도)을 넣지 않는다(대표님 2026-11-02). 한도는 화면에서만 본다 */}
             {isExt ? (
               <tr><td style={cellHead}>연장 시작일</td><td style={{ ...cell, fontWeight: '700' }}>{car.startDate || '-'}</td></tr>
             ) : (
-              <tr>
-                <td style={cellHead}>계약 가능 기간</td>
-                <td style={{ ...cell, color: '#d9534f', fontWeight: '700', fontSize: '11.52px' }}>
-                  {ageLimit && ageLimit.maxMonths !== null ? `최대 ${monthsLabel(ageLimit.maxMonths)} (${ageLimit.lastDay}까지 반납)` : '-'}
-                </td>
-              </tr>
+              // 중고렌트 견적서는 계약 가능 기간·최초등록 대신 차량 색상을 넣는다(대표님 2026-12-14). 차령 한도는 화면에서만 본다
+              <tr><td style={cellHead}>색상</td><td style={{ ...cell, fontWeight: '600', fontSize: '11.52px' }}>{colorText || '-'}</td></tr>
             )}
             {isExt ? (
               <tr>
@@ -1169,7 +1172,7 @@ function UsedRentSheet({ kind, car, rows, ageLimit, remark, createdBy }) {
                   <td style={{ padding: '4px 4px', border: '1px solid #000', fontWeight: '700', fontSize: '11.2px' }}>{car.carModel}</td>
                   <td style={{ textAlign: 'center', border: '1px solid #000' }}>1</td>
                   <td style={{ textAlign: 'center', border: '1px solid #000' }}>{calc.months}</td>
-                  <td style={num}>{won(calc.usedPrice)}</td>
+                  <td style={num}>{won(isExt ? calc.usedPrice : car.newCarPrice)}</td>
                   <td style={num}>{won(calc.deposit)}</td>
                   <td style={num}>{won(calc.advancePayment)}</td>
                   <td style={takeoverTextOf(opt) ? { ...num, textAlign: 'center', fontWeight: 700, fontSize: '10.88px' } : num}>{takeoverTextOf(opt) || won(calc.takeoverPrice)}</td>
@@ -1189,13 +1192,12 @@ function UsedRentSheet({ kind, car, rows, ageLimit, remark, createdBy }) {
         </tbody>
       </table>
       <div style={{ textAlign: 'right', fontSize: '9.92px', color: '#555', marginBottom: '3.2px', fontWeight: '600' }}>
-        대당 / {isExt ? '현재 인수가 기준' : '차량가격: 중고차 가격'} / 월대여료 : VAT포함
+        대당 / {isExt ? '현재 인수가 기준' : '차량가격: 신차 가격'} / 월대여료 : VAT포함
       </div>
 
       <div style={{ background: '#fdfbfa', border: '1px dashed #ad885c', padding: '4px 8px', fontSize: '10.56px', color: '#555', marginBottom: '4.8px', lineHeight: '1.35' }}>
         <div>• 상기 견적 금액은 운용대수(계약대수/차량보유대수), 차량가 변동 또는 정부 시책에 따라 변동될 수 있습니다.</div>
         <div>• 선납금을 선택하신 경우, 상기 월대여료는 선납금을 계약기간으로 균등하게 나눈 금액을 <b>이미 차감한 실제 매월 납부 금액</b>입니다.</div>
-        {!isExt && <div>• 렌터카는 법정 차령(차량 연식) 안에서만 운행할 수 있어, 계약 기간은 위 '계약 가능 기간'을 넘을 수 없습니다.</div>}
         {isExt && <div>• 연장 계약은 {car.startDate || '현재 계약 만기일'}부터 시작하며, 현재 계약의 보증금은 연장 계약으로 그대로 승계됩니다.</div>}
       </div>
 

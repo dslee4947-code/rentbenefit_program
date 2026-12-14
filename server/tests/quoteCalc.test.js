@@ -525,3 +525,24 @@ test('타이어 2본처럼 4본이 안 돼도 얼라이먼트는 바꿀 때 1회
   const twelve = getMaintenanceBreakdown(baseOption({ termYears: 5, mileage: 30000, tireAlignmentCost: 50000 }), baseVehicle());
   assert.equal(twelve.tireReplacements, 3); // 자동 12본은 예전과 같다
 });
+
+test('전기차 취득세 감면: 한도만큼 빼고, 원가가 줄어 렌트료가 내려간다', () => {
+  const ev = { ...baseVehicle(), carPrice: 55000000, carOptionPrice: 0, fuelType: '전기', evAcqTaxReliefCap: 1400000 };
+  const auto = baseOption({ calcMode: 'auto', targetProfitInput: 3000000 });
+  const withRelief = calculateQuoteOption(auto, ev);
+  const noRelief = calculateQuoteOption(auto, { ...ev, fuelType: '가솔린' });
+  assert.equal(withRelief.acquisitionTaxGross, noRelief.acquisitionTax);
+  assert.equal(withRelief.evAcqTaxRelief, 1400000); // 취득세 약 200만 원 > 한도
+  assert.equal(withRelief.acquisitionTax, noRelief.acquisitionTax - 1400000);
+  assert.equal(withRelief.registrationCost, noRelief.registrationCost - 1400000);
+  assert.ok(withRelief.totalCost < noRelief.totalCost - 1400000);
+  assert.ok(withRelief.monthlyLeaseFee < noRelief.monthlyLeaseFee);
+  // 취득세가 한도보다 적으면 취득세만큼(전액 면제)
+  const cheap = calculateQuoteOption(auto, { ...ev, carPrice: 30000000 });
+  assert.equal(cheap.acquisitionTax, 0);
+  // 2027년 한도 70만 원으로 고치면 70만 원만 뺀다
+  assert.equal(calculateQuoteOption(auto, { ...ev, evAcqTaxReliefCap: 700000 }).evAcqTaxRelief, 700000);
+  // 한도가 없던 예전 견적은 감면 없이 그대로
+  const legacy = { ...ev }; delete legacy.evAcqTaxReliefCap;
+  assert.equal(calculateQuoteOption(auto, legacy).evAcqTaxRelief, 0);
+});

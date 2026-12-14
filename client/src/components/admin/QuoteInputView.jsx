@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 import {
   FUNDING_REPAYMENT_MODES, DEFAULT_FUNDING_REPAYMENT_MODE, LEGACY_FUNDING_REPAYMENT_MODE,
   DEFAULT_HIGH_RESIDUAL_FEE_RATE_PER_POINT, defaultMaintenanceItems, getCalculatedMaintenanceFee, calculateQuoteOption,
+  EV_ACQ_TAX_RELIEF_CAP, isElectricFuel,
   getTireCount, getMaintenanceBreakdown, maintenanceTimes, tireReplacementsOf
 } from '../../../../shared/quoteCalc.js';
 import useBackClose from '../../utils/useBackClose.js';
@@ -200,6 +201,8 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
     carOptionPrice: 0,
     discountPrice: 0,
     fuelType: '가솔린',
+    // 전기차 취득세 감면 한도. 유종이 '전기'일 때만 쓴다(2026년 140만 원, 2027년은 국회 결정에 따라 고친다)
+    evAcqTaxReliefCap: EV_ACQ_TAX_RELIEF_CAP,
     cc: 0,
     deliveryPeriod: '-',
     exteriorColor: '-',
@@ -313,6 +316,32 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
       
       return nextVehicle;
     }));
+  };
+
+  // 할인 금액을 바꾸면 '렌트료 직접입력' 안의 월 렌트료도 할인만큼 내린다(2026-12-14 대표님 요청).
+  // '영업이익 지정' 안은 원가가 줄어 렌트료가 저절로 내려가지만, 직접입력 안은 입력한 렌트료가 그대로라
+  // 할인이 이익으로만 들어갔다. 할인으로 줄어든 원가(차량가·취득세·공채·보험·이자)를 개월 수로 나눠 렌트료에서 뺀다.
+  // 입력칸에 들어갈 때의 값을 기준으로 잡아, 한 글자씩 칠 때마다 반올림이 쌓이지 않게 한다.
+  const discountBaseRef = useRef(null);
+  const beginDiscountEdit = () => {
+    discountBaseRef.current = { vehicleId: selectedVehicleId, vehicle: activeVehicle };
+  };
+  const endDiscountEdit = () => { discountBaseRef.current = null; };
+  const changeDiscount = (discountPrice) => {
+    const base = discountBaseRef.current?.vehicleId === selectedVehicleId ? discountBaseRef.current.vehicle : activeVehicle;
+    if (!discountBaseRef.current) discountBaseRef.current = { vehicleId: selectedVehicleId, vehicle: activeVehicle };
+    const options = activeVehicle.options.map((opt) => {
+      const baseOpt = base.options.find((o) => o.id === opt.id);
+      if (!baseOpt || baseOpt.calcMode !== 'manual' || !(baseOpt.monthlyFeeInput > 0) || baseOpt.contractType === '리스') return opt;
+      const months = Math.round(Number(baseOpt.termYears) * 12);
+      if (!months) return opt;
+      const costBefore = calculateQuoteOption(baseOpt, base).totalCost;
+      const costAfter = calculateQuoteOption(baseOpt, { ...base, discountPrice }).totalCost;
+      const saved = costBefore - costAfter;
+      if (!saved) return { ...opt, monthlyFeeInput: baseOpt.monthlyFeeInput };
+      return { ...opt, monthlyFeeInput: Math.max(0, Math.round((baseOpt.monthlyFeeInput - saved / months) / 100) * 100) };
+    });
+    updateActiveVehicle({ discountPrice, options });
   };
 
   // 비교표는 여러 차량의 안을 한 화면에 함께 보여주므로, 활성 차량이 아닌 안도 수정할 수 있어야 한다
@@ -1039,6 +1068,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
       supplyPrice: calculated.netVehiclePrice,
       deliveryFee: activeVehicle.consignmentFee,
       acquisitionTax: calculated.acquisitionTax,
+      evAcqTaxRelief: calculated.evAcqTaxRelief,
       publicBond: calculated.publicBond,
       commission: calculated.companyCommission,
       deposit: calculated.deposit,
@@ -2555,7 +2585,12 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
           </div>
           <div>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '600', marginBottom: '0.2rem' }}>할인 금액 (원)</label>
-            <input type="text" value={toCommaString(activeVehicle.discountPrice)} onChange={(e) => updateActiveVehicle({ discountPrice: parseNumber(e.target.value) })} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.85rem', background: '#fff' }} />
+            <input type="text" value={toCommaString(activeVehicle.discountPrice)} onFocus={beginDiscountEdit} onBlur={endDiscountEdit} onChange={(e) => changeDiscount(parseNumber(e.target.value))} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.85rem', background: '#fff' }} />
+            {activeVehicle.discountPrice > 0 && (
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                옵션가가 없어도 적용됩니다. 렌트료 직접입력 안은 할인만큼 월 렌트료가 내려갑니다.
+              </div>
+            )}
           </div>
           <div>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '600', marginBottom: '0.2rem' }}>탁송료 (원)</label>
@@ -2563,7 +2598,11 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
           </div>
           <div>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '600', marginBottom: '0.2rem' }}>유종</label>
-            <select value={activeVehicle.fuelType} onChange={(e) => updateActiveVehicle({ fuelType: e.target.value })} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.85rem', background: '#fff' }}>
+            <select value={activeVehicle.fuelType} onChange={(e) => updateActiveVehicle({
+              fuelType: e.target.value,
+              // 감면 한도가 생기기 전에 저장한 견적을 전기로 바꾸면 기본 한도를 넣는다
+              ...(isElectricFuel(e.target.value) && (activeVehicle.evAcqTaxReliefCap === undefined || activeVehicle.evAcqTaxReliefCap === null) ? { evAcqTaxReliefCap: EV_ACQ_TAX_RELIEF_CAP } : {})
+            })} style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.85rem', background: '#fff' }}>
               <option value="가솔린">가솔린</option>
               <option value="디젤">디젤</option>
               <option value="LPI">LPI</option>
@@ -2612,14 +2651,35 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
           </h4>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.8rem' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: '600', marginBottom: '0.2rem' }}>취득세 (원)</label>
-              <input 
-                type="text" 
-                value={toCommaString(selectedCalc.acquisitionTax)} 
-                disabled 
-                style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.85rem', background: '#f5f5f5', color: '#666', fontWeight: '600' }} 
+              <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: '600', marginBottom: '0.2rem' }}>
+                취득세 (원){selectedCalc.evAcqTaxRelief > 0 ? ' · 감면 후' : ''}
+              </label>
+              <input
+                type="text"
+                value={toCommaString(selectedCalc.acquisitionTax)}
+                disabled
+                style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.85rem', background: '#f5f5f5', color: '#666', fontWeight: '600' }}
               />
+              {selectedCalc.evAcqTaxRelief > 0 && (
+                <div style={{ fontSize: '0.72rem', color: '#059669', marginTop: '0.2rem', fontWeight: '600' }}>
+                  감면 전 {toCommaString(selectedCalc.acquisitionTaxGross)} − 전기차 감면 {toCommaString(selectedCalc.evAcqTaxRelief)}
+                </div>
+              )}
             </div>
+            {isElectricFuel(activeVehicle.fuelType) && (
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', color: '#059669', fontWeight: '700', marginBottom: '0.2rem' }}>전기차 취득세 감면 한도 (원)</label>
+                <input
+                  type="text"
+                  value={toCommaString(activeVehicle.evAcqTaxReliefCap ?? 0)}
+                  onChange={(e) => updateActiveVehicle({ evAcqTaxReliefCap: parseNumber(e.target.value) })}
+                  style={{ width: '100%', padding: '0.5rem', border: '1px solid #10b981', borderRadius: '6px', fontSize: '0.85rem', background: '#fff' }}
+                />
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                  2026-12-31 취득분까지 140만 원. 2027년은 70만 원 안이 국회 심의 중이라 정해지면 고쳐 넣으세요. 0이면 감면 없음.
+                </div>
+              </div>
+            )}
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.2rem' }}>
                 <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: '600' }}>공채 (원)</label>

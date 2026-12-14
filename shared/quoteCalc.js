@@ -87,6 +87,18 @@ export const addedRateForTerm = (termMonths) => {
 // 취득세 (E21): 공급가 기준 4%, 10원 미만 버림
 export const acquisitionTaxFor = (netVehiclePrice) => Math.floor(((netVehiclePrice / 1.1) * 0.04) / 10) * 10;
 
+// 전기차 취득세 감면 한도 (지방세특례제한법 제66조). 2026-12-31 취득분까지 140만 원.
+// 2027년부터는 정부안이 70만 원(2029년 말까지)인데 국회 통과 전이라(2026-12-14 기준) 견적마다 한도를 고칠 수 있게 둔다.
+export const EV_ACQ_TAX_RELIEF_CAP = 1400000;
+export const isElectricFuel = (fuelType) => String(fuelType || '').trim() === '전기';
+// 감면액: 전기차만, 취득세와 한도 중 작은 값. 한도를 넣지 않은 예전 견적은 0(감면 없이 계산했던 숫자 그대로)
+export const evAcqTaxReliefFor = (acquisitionTax, fuelType, cap) => {
+  if (!isElectricFuel(fuelType)) return 0;
+  const limit = Number(cap);
+  if (!Number.isFinite(limit) || limit <= 0) return 0;
+  return Math.min(acquisitionTax, limit);
+};
+
 // 공채 (E22): 공급가 × 3% × 16%, 10원 미만 버림
 export const publicBondFor = (netVehiclePrice) => Math.floor(((netVehiclePrice / 1.1) * 0.03 * 0.16) / 10) * 10;
 
@@ -215,6 +227,8 @@ export const calculateQuoteOption = (opt, vehicle) => {
     totalCarPrice: 0,
     discountAmount: 0,
     netVehiclePrice: 0,
+    acquisitionTaxGross: 0,
+    evAcqTaxRelief: 0,
     acquisitionTax: 0,
     publicBond: 0,
     ownCarInsuranceFee: 0,
@@ -279,7 +293,10 @@ export const calculateQuoteOption = (opt, vehicle) => {
   const netVehiclePrice = carPrice + carOptionPrice - discountPrice + consignmentFee;
   
   // 취득세 (E21), 공채 (E22, 면제 시 0)
-  const acquisitionTax = acquisitionTaxFor(netVehiclePrice);
+  // 전기차는 감면액을 뺀 취득세를 원가에 넣는다. 등록비용과 총구입가가 그만큼 내려간다.
+  const acquisitionTaxGross = acquisitionTaxFor(netVehiclePrice);
+  const evAcqTaxRelief = evAcqTaxReliefFor(acquisitionTaxGross, vehicle.fuelType, vehicle.evAcqTaxReliefCap);
+  const acquisitionTax = acquisitionTaxGross - evAcqTaxRelief;
   const publicBond = isBondExempt ? 0 : publicBondFor(netVehiclePrice);
 
   // 자차보험비 (E24) - 공급가액에 요율을 곱한다
@@ -397,6 +414,8 @@ export const calculateQuoteOption = (opt, vehicle) => {
     totalCarPrice,
     discountAmount,
     netVehiclePrice,
+    acquisitionTaxGross,
+    evAcqTaxRelief,
     acquisitionTax,
     publicBond,
     ownCarInsuranceFee,

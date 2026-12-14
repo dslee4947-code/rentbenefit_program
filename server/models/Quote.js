@@ -89,7 +89,8 @@ const QuoteSchema = new Schema({
     discount: Number,
     supplyPrice: Number,
     deliveryFee: Number,
-    acquisitionTax: Number,
+    acquisitionTax: Number, // 실제 낼 취득세(전기차는 감면액을 뺀 값)
+    evAcqTaxRelief: Number, // 전기차 취득세 감면액 (지방세특례제한법 제66조)
     publicBond: Number,
     commission: Number,
     deposit: Number,

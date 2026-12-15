@@ -64,6 +64,7 @@ export const defaultReleaseValues = ({ contract, vehicle, docValues = {} }) => {
     carPrice: won(vehicle.carPrice),
     term: termText(vehicle.paymentTerm || contract.termMonths),
     termMonths: String(vehicle.paymentTerm || contract.termMonths || ''), // 인도일을 고치면 종료일을 다시 셈할 때 쓴다(글에는 안 나옴)
+    insurer: ins.company || '', // 연락처 요약 줄의 보험사(렌터카 공제 → 렌공). 글에는 요약 줄로만 나온다
     deposit: won(vehicle.deposit),
     advancePayment: won(vehicle.advancePayment),
     takeoverPrice: won(vehicle.takeoverPrice),
@@ -82,7 +83,9 @@ export const defaultReleaseValues = ({ contract, vehicle, docValues = {} }) => {
       emergency && `긴급출동-${emergency}`
     ].filter(Boolean).join(' / '),
     emergency,
-    accidentRepair: ins.accidentRepair || '',
+    // 사고수리 칸이 비어 있어도 자기부담금이 있으면 자차(사고수리)에 가입된 차다. 계약 등록 때 이 칸을 채우지 않아
+    // 새 차는 비어 있었다(151호1890 G80, 2026-12-15). 차량 DB 168대 중 155대가 '가입'
+    accidentRepair: ins.accidentRepair || (Number(ins.deductible) > 0 ? '가입' : ''),
     generalMaintenance: mt.generalMaintenance || (mt.enabled ? '가입' : ''),
     consumables: mt.consumables || (mt.enabled ? '가입' : ''),
     tireCount: tireCount ? `렌트기간 ${tireCount}본` : '',

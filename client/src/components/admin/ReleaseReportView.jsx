@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Search, Copy, FileText, X, Save, RotateCcw } from 'lucide-react';
-import { RELEASE_FIELDS, releaseReportText, releaseEndDate } from '../../utils/releaseReport.js';
+import { RELEASE_FIELDS, releaseReportText, releaseEndDate, releaseSummary } from '../../utils/releaseReport.js';
 
 const API_HOST = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : `http://${window.location.hostname}:5000`);
 
@@ -31,7 +31,10 @@ export default function ReleaseReportView({ showToast }) {
 
   const pick = (d, v) => {
     setVehicleId(v ? String(v.vehicleId) : '');
-    setForm(v ? { ...v.defaults, ...(v.saved || {}) } : null);
+    // 요약 줄은 저장한 값이 없으면 다른 칸으로 만든다
+    const f = v ? { ...v.defaults, ...(v.saved || {}) } : null;
+    if (f && !String(f.summary || '').trim()) f.summary = releaseSummary(f);
+    setForm(f);
     setDirty(false);
   };
 
@@ -49,6 +52,8 @@ export default function ReleaseReportView({ showToast }) {
     setForm((f) => {
       const next = { ...f, [k]: val };
       if (k === 'deliveryDate') next.endDate = releaseEndDate(val, f.termMonths) || f.endDate;
+      // 요약 줄을 손으로 고치지 않았으면 차량번호·차종·색상·등록일을 고칠 때 같이 바꾼다
+      if (k !== 'summary' && String(f.summary || '') === releaseSummary(f)) next.summary = releaseSummary(next);
       return next;
     });
     setDirty(true);
@@ -63,7 +68,7 @@ export default function ReleaseReportView({ showToast }) {
     setBusy(false);
     if (!res?.success) { showToast?.(res?.message || '저장하지 못했습니다.', 'error'); return; }
     setData((d) => ({ ...d, vehicles: d.vehicles.map((x) => (String(x.vehicleId) === String(car.vehicleId) ? { ...x, saved: res.saved, savedAt: res.savedAt } : x)) }));
-    if (values === null) setForm({ ...car.defaults });
+    if (values === null) setForm({ ...car.defaults, summary: releaseSummary(car.defaults) });
     setDirty(false);
     showToast?.(res.message, 'success');
   };
@@ -80,7 +85,7 @@ export default function ReleaseReportView({ showToast }) {
   const btn = (bg, color = '#fff') => ({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem', background: bg, color, border: bg === '#fff' ? '1px solid var(--border-color)' : 'none', borderRadius: '6px', padding: '0.5rem 0.8rem', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' });
   const input = { width: '100%', padding: '0.4rem 0.55rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.88rem', boxSizing: 'border-box', fontFamily: 'inherit' };
   const card = { background: '#fff', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.9rem 1.2rem' };
-  const changed = (k) => car && String(form?.[k] ?? '') !== String(car.defaults?.[k] ?? '');
+  const changed = (k) => car && String(form?.[k] ?? '') !== String((k === 'summary' ? releaseSummary(form || {}) : car.defaults?.[k]) ?? '');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -139,7 +144,7 @@ export default function ReleaseReportView({ showToast }) {
                 <div style={{ fontWeight: 800, color: 'var(--primary)', marginBottom: '0.35rem' }}>{g.group}</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.5rem' }}>
                   {g.items.map(([k, name, type]) => (
-                    <label key={k} style={type === 'textarea' || ['place', 'carModel', 'tinting', 'extra'].includes(k) ? { gridColumn: '1 / -1' } : undefined}>
+                    <label key={k} style={type === 'textarea' || ['summary', 'place', 'carModel', 'tinting', 'extra'].includes(k) ? { gridColumn: '1 / -1' } : undefined}>
                       <div style={{ fontWeight: 700, marginBottom: '0.15rem' }}>
                         {name}{changed(k) && <span style={{ color: '#b45309', fontWeight: 600 }}> · 고침</span>}
                       </div>

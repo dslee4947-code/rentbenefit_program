@@ -200,6 +200,9 @@ export const sendScrapFilingMail = async ({ to, cc, mailSubject, mailBody, files
 /** 차량 인수 안내 메일(자금팀 > 인수 시 안내사항). 안내문 PDF와 자동차양도증명서를 붙인다. 화면 [메일 보내기]로만 나간다 */
 export const sendTakeoverGuideMail = async ({ to, cc, mailSubject, mailBody, files }) => sendTemplateMail({ to, cc, mailSubject, mailBody, files });
 
+/** 견적서 메일. 견적서 화면 [메일 보내기] 창에서 [보내기]를 눌렀을 때만 나간다(대표님 2026-12-15) */
+export const sendQuoteMail = async ({ to, cc, mailSubject, mailBody, files }) => sendTemplateMail({ to, cc, mailSubject, mailBody, files });
+
 /** 미납 고객 안내 메일(1차 안내·2차 최종 통보·3차 해지 통보). 화면 [보내기]로만 나간다 */
 export const sendUnpaidNoticeMail = async ({ to, cc, mailSubject, mailBody }) => sendTemplateMail({ to, cc, mailSubject, mailBody });
 

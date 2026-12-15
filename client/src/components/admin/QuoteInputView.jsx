@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { printFitted, makeFittedPdf, makeFittedImage, PRINT_MARGIN_MM } from '../../utils/printFit.js';
 import usePhoneFit, { phoneFitStyles } from '../../utils/usePhoneFit.js';
-import { Sparkles, Save, ArrowRight, UserPlus, Users, Car, Coins, Settings, HelpCircle, CheckCircle, Plus, Trash2, FolderOpen, X, Search, List, Edit, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Sparkles, Save, ArrowRight, UserPlus, Users, Car, Coins, Settings, HelpCircle, CheckCircle, Plus, Trash2, FolderOpen, X, Search, List, Edit, ChevronLeft, ChevronRight, Mail } from 'lucide-react';
 import { formatCustomerName, cleanSpecValue, extractQuoteVehicleDetail } from '../../utils/format.js';
 import { useDraggableDialog, DIALOG_TOP } from './useDraggableDialog.js';
 import { useSaveShortcut } from './useSaveShortcut.js';
@@ -1368,6 +1368,63 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
     } catch (err) {
       console.error('[견적서 보관]', err);
       showToast('견적서 파일을 남기지 못했습니다. 인쇄는 그대로 진행됩니다.', 'warning');
+    }
+  };
+
+  /**
+   * 견적서 메일 보내기(대표님 2026-12-15). 고객 연락처로 진행할 때 연락처의 이메일이 받는 사람으로 채워진다.
+   * 창에서 받는 사람·제목·본문을 확인하고 [보내기]를 눌러야만 나간다(자동 발송 없음).
+   * 보내는 PDF는 [인쇄하기]와 같은 모양이고, 같은 파일이 상담 고객 폴더에도 남는다.
+   */
+  const [quoteMail, setQuoteMail] = useState(null); // { to, cc, subject, body }
+  const [quoteMailSending, setQuoteMailSending] = useState(false);
+  const isEmailText = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
+  const quoteDocLabel = () => (printFormType === 'comparison' ? '비교견적서' : '장기렌터카 견적서');
+  const openQuoteMail = () => {
+    if (currentUser?.role === 'viewer') { showToast('수정 및 등록 권한이 없습니다. 관리자에게 문의하세요.', 'error'); return; }
+    if (!isFormValidForSave()) { showToast('고객과 차종을 먼저 넣어 주세요. 견적을 저장한 뒤 보냅니다.', 'error'); return; }
+    const to = (useExistingCustomer && (selectedCustomer?.email || selectedCompanyInfo?.billingEmail)) || '';
+    const car = String(activeVehicle?.carModel || '').trim();
+    setQuoteMail({
+      to,
+      cc: '',
+      subject: `[㈜렌트베네핏] ${car ? `${car} ` : ''}${quoteDocLabel()}`,
+      body: [
+        '안녕하세요, ㈜렌트베네핏입니다.',
+        '',
+        `요청하신 ${car ? `${car} ` : ''}${quoteDocLabel()}를 보내드립니다.`,
+        '첨부 파일을 확인해 주시고, 궁금하신 점은 언제든지 연락 주세요.',
+        '',
+        '감사합니다.'
+      ].join('\n')
+    });
+  };
+  const sendQuoteMail = async () => {
+    if (!isEmailText(quoteMail.to)) { showToast('받는 사람 이메일을 확인해 주세요.', 'error'); return; }
+    if (quoteMail.cc.trim() && !isEmailText(quoteMail.cc)) { showToast('참조 이메일을 확인해 주세요. 한 주소만 적을 수 있습니다.', 'error'); return; }
+    setQuoteMailSending(true);
+    try {
+      const result = await saveQuoteRecord({ silent: true });
+      const quoteId = result?.savedQuote?._id;
+      if (!quoteId) throw new Error('견적을 저장하지 못해 보내지 않았습니다. 고객·차종을 확인해 주세요.');
+      const blob = await makeSheetPdf();
+      if (!blob) throw new Error('견적서 화면을 찾지 못했습니다.');
+      const fd = new FormData();
+      fd.append('file', blob, 'quote.pdf');
+      fd.append('to', quoteMail.to.trim());
+      fd.append('cc', quoteMail.cc.trim());
+      fd.append('subject', quoteMail.subject);
+      fd.append('body', quoteMail.body);
+      fd.append('docType', printFormType === 'comparison' ? '비교견적서' : '견적서');
+      const data = await fetch(`${API_HOST}/api/quotes/${quoteId}/mail`, { method: 'POST', body: fd }).then((r) => r.json()).catch(() => null);
+      if (!data?.success) throw new Error(data?.message || '메일을 보내지 못했습니다.');
+      showToast(data.message, 'success');
+      setQuoteMail(null);
+    } catch (err) {
+      console.error('[견적서 메일]', err);
+      showToast(err.message || '메일을 보내지 못했습니다.', 'error');
+    } finally {
+      setQuoteMailSending(false);
     }
   };
 
@@ -4117,6 +4174,53 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
           >
             {imageMaking ? '사진 만드는 중…' : '사진으로 받기'}
           </button>
+          <button
+            type="button"
+            onClick={openQuoteMail}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '0.4rem', background: '#059669', color: '#fff',
+              border: 'none', padding: '0.6rem 1.1rem', borderRadius: '8px', fontWeight: '700', cursor: 'pointer'
+            }}
+          >
+            <Mail size={15} /> 메일 보내기
+          </button>
+          {quoteMail && createPortal(
+            <div role="dialog" aria-modal="true" className="no-print"
+              style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+              <div style={{ background: '#fff', borderRadius: '10px', padding: '1rem 1.2rem', width: '600px', maxWidth: '100%', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.88rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <b style={{ fontSize: '1rem' }}>{quoteDocLabel()} 메일 보내기</b>
+                  <button type="button" onClick={() => !quoteMailSending && setQuoteMail(null)} aria-label="닫기" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><X size={18} /></button>
+                </div>
+                {[['to', '받는 사람'], ['cc', '참조 (선택, 한 주소)'], ['subject', '제목']].map(([k, title]) => (
+                  <label key={k}>
+                    <div style={{ fontWeight: 700, marginBottom: '0.2rem' }}>{title}</div>
+                    <input value={quoteMail[k]} onChange={(e) => setQuoteMail((m) => ({ ...m, [k]: e.target.value }))}
+                      placeholder={k === 'to' ? '고객 이메일' : ''}
+                      style={{ width: '100%', boxSizing: 'border-box', padding: '0.45rem 0.6rem', border: `1px solid ${k === 'to' && !isEmailText(quoteMail.to) ? '#d97706' : 'var(--border-color)'}`, borderRadius: '6px', fontSize: '0.88rem' }} />
+                    {k === 'to' && !quoteMail.to && <div style={{ fontSize: '0.75rem', color: '#b45309', marginTop: '0.15rem' }}>고객 연락처에 이메일이 없습니다. 직접 적어 주세요.</div>}
+                  </label>
+                ))}
+                <label>
+                  <div style={{ fontWeight: 700, marginBottom: '0.2rem' }}>본문 <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(아래에 회사 서명이 붙습니다)</span></div>
+                  <textarea value={quoteMail.body} onChange={(e) => setQuoteMail((m) => ({ ...m, body: e.target.value }))} rows={9}
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '0.5rem 0.6rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.88rem', lineHeight: 1.5, resize: 'vertical', fontFamily: 'inherit' }} />
+                </label>
+                <div style={{ background: '#f3f4f6', borderRadius: '6px', padding: '0.5rem 0.7rem', lineHeight: 1.6 }}>
+                  <b>첨부</b> 지금 화면의 {quoteDocLabel()} PDF (인쇄와 같은 모양) · 보내는 사람 rent@sdibenefit.com
+                </div>
+                <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                  <button type="button" onClick={() => setQuoteMail(null)} disabled={quoteMailSending}
+                    style={{ background: '#fff', color: 'var(--text-muted)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '0.5rem 0.9rem', fontWeight: 700, cursor: 'pointer' }}>취소</button>
+                  <button type="button" onClick={sendQuoteMail} disabled={quoteMailSending}
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', background: '#059669', color: '#fff', border: 'none', borderRadius: '6px', padding: '0.5rem 0.9rem', fontWeight: 700, cursor: quoteMailSending ? 'wait' : 'pointer', opacity: quoteMailSending ? 0.6 : 1 }}>
+                    <Mail size={14} /> {quoteMailSending ? '보내는 중…' : '보내기'}
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )}
           {imageShot && createPortal(
             <div
               onClick={closeImageShot}

@@ -9,6 +9,7 @@ import ActivityLog from '../models/ActivityLog.js';
 export const ACTIONS = Object.freeze({
   INQUIRY_CREATE: '문의 접수',
   QUOTE_CREATE: '견적 작성',
+  QUOTE_SEND: '견적서 메일 발송',
   CONTRACT_CREATE: '계약 등록',
   CONTRACT_EXTEND: '계약 연장',
   CONTRACT_RETURN: '차량 반납',

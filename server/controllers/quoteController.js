@@ -2,6 +2,7 @@ import Quote from '../models/Quote.js';
 import Customer from '../models/Customer.js';
 import { logActivity, ACTIONS } from '../utils/activityLog.js';
 import { saveDocument, getDocumentSettings, fillPattern } from '../utils/documentStorageService.js';
+import { sendQuoteMail } from '../utils/mailService.js';
 
 // @desc    Get all quotes
 // @route   GET /api/quotes
@@ -363,6 +364,59 @@ export const saveQuoteDocument = async (req, res) => {
     res.json({ success: true, fileName: saved.fileName, savedPath: saved.localPath });
   } catch (error) {
     console.error('[견적서 저장]', error.message);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
+const QUOTE_DOC_TYPES = ['견적서', '비교견적서', '중고렌트견적서', '연장견적서'];
+
+/**
+ * 견적서 PDF를 고객에게 메일로 보낸다(대표님 2026-12-15 "고객 연락처로 진행 시 메일을 바로").
+ * 화면이 만든 PDF(인쇄와 같은 모양)를 붙여 rent@ 계정으로 보내고, 같은 파일을 상담 고객 폴더에도 남긴다.
+ * 자동 발송은 없다. 화면 창에서 [보내기]를 눌렀을 때만 나간다.
+ * @route POST /api/quotes/:id/mail  (file, to, cc, subject, body, docType)
+ */
+export const mailQuote = async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ success: false, message: '견적서 PDF를 만들지 못했습니다.' });
+    const to = String(req.body.to || '').trim();
+    const cc = String(req.body.cc || '').trim();
+    const subject = String(req.body.subject || '').trim();
+    const body = String(req.body.body || '').trim();
+    if (!isEmail(to)) return res.status(400).json({ success: false, message: '받는 사람 이메일을 확인해 주세요.' });
+    if (cc && !isEmail(cc)) return res.status(400).json({ success: false, message: '참조 이메일을 확인해 주세요. 한 주소만 적을 수 있습니다.' });
+    if (!subject || !body) return res.status(400).json({ success: false, message: '제목과 본문을 적어 주세요.' });
+
+    const quote = await Quote.findById(req.params.id).populate('customer', 'name');
+    if (!quote) return res.status(404).json({ success: false, message: '견적서를 찾을 수 없습니다.' });
+    const partyName = quote.customerName || quote.customer?.name || '';
+    const docType = QUOTE_DOC_TYPES.includes(req.body.docType) ? req.body.docType : '견적서';
+    const settings = await getDocumentSettings();
+    const fileName = `${fillPattern(settings.fileNames.quote, {
+      문서종류: docType, 고객명: partyName || '고객', 계약자: partyName || '고객', 날짜: new Date().toISOString().slice(0, 10)
+    })}.pdf`;
+
+    await sendQuoteMail({ to, cc, mailSubject: subject, mailBody: body, files: [{ fileName, buffer: req.file.buffer, contentType: 'application/pdf' }] });
+
+    // 보낸 파일을 상담 고객 폴더에 남기는 것은 덤이다. 실패해도 메일은 나간 것이라 알리기만 한다
+    let saveNote = '';
+    if (partyName) {
+      try {
+        const saved = await saveDocument({ partyName, kind: 'quote', fileName, fileBuffer: req.file.buffer, keepPrevious: true });
+        quote.savedDocuments.push({ docType, fileName: saved.fileName, savedPath: saved.localPath });
+        await quote.save();
+      } catch (e) {
+        saveNote = ` (견적서 파일은 폴더에 남기지 못했습니다: ${e.message})`;
+      }
+    }
+    logActivity({
+      req, dept: '영업부', action: ACTIONS.QUOTE_SEND,
+      target: { model: 'Quote', id: quote._id },
+      summary: `${partyName || '고객'} ${quote.vehicleModel || ''} ${docType} 메일 보냄 → ${to}${cc ? ` (참조 ${cc})` : ''}`.replace(/\s+/g, ' ').trim()
+    });
+    res.json({ success: true, message: `${to}(으)로 ${docType}를 보냈습니다.${saveNote}` });
+  } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };

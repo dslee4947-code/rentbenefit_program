@@ -96,6 +96,7 @@ const QuoteSchema = new Schema({
     deposit: Number,
     advancePayment: Number,
     takeoverPrice: Number,
+    takeoverNote: String, // '만기시 반납'이면 고객 문서에 인수가 대신 이 글을 찍고, takeoverPrice는 내부 계산용이다
     monthlyFee: Number,
     paymentTerm: Number,
     pandanbi: Number,

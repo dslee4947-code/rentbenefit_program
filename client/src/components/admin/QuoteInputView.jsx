@@ -127,6 +127,9 @@ const getContractTypeColors = (type) => CONTRACT_TYPE_COLORS[type] || CONTRACT_T
 // 비교표에서 타사명을 적지 않은 안의 회사명
 const OWN_COMPANY_NAME = '렌트베네핏';
 
+// 만기 반납 견적의 인수가는 내부 계산용이라 계약서로 넘길 때는 금액을 빼고 '만기시 반납' 글만 보낸다
+const pricingForContract = (pricing) => (pricing?.takeoverNote ? { ...pricing, takeoverPrice: 0 } : pricing);
+
 function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContractData, showToast, currentUser, openContractDocument }) {
   const [customers, setCustomers] = useState([]);
   const [useExistingCustomer, setUseExistingCustomer] = useState(true);
@@ -828,7 +831,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
         companyId: quotePartyType === '법인' ? (quote.companyId?._id || quote.companyId) : undefined,
         contractDate: todayDateStr,
         termMonths: quote.pricing?.paymentTerm || est?.termMonths || 48,
-        pricing: quote.pricing,
+        pricing: pricingForContract(quote.pricing),
         quoteId: quote._id,
         vehicleInfo: {
           model: quote.vehicleModel,
@@ -1074,6 +1077,8 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
       deposit: calculated.deposit,
       advancePayment: calculated.advancePayment,
       takeoverPrice: calculated.takeoverPrice,
+      // 만기 반납 안이면 계약서에도 같은 글이 이어진다. 인수가 금액은 견적에만 내부 계산용으로 남긴다.
+      takeoverNote: selectedOpt.returnOnly ? '만기시 반납' : '',
       monthlyFee: calculated.monthlyLeaseFee,
       paymentTerm: selectedOpt.termYears * 12,
       pandanbi: calculated.pandanbi,
@@ -1461,7 +1466,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
           companyId: partyType === '법인' ? selectedCompanyId : undefined,
           contractDate: todayDateStr,
           termMonths: selectedOpt.termYears * 12,
-          pricing,
+          pricing: pricingForContract(pricing),
           quoteId: savedQuote._id,
           vehicleInfo: {
             model: activeVehicle.carModel,
@@ -3544,6 +3549,18 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                         style={{ width: '100%', padding: '0.2rem', border: '1px solid #ccc', borderRadius: '4px' }} 
                       />
                     </div>
+                    {/* 만기 반납이면 고객 견적서에는 금액 대신 '만기 반납'만 찍고, 위 인수가는 이익 계산에만 쓴다(대표님 2026-12-15) */}
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontWeight: '700', color: opt.returnOnly ? '#b45309' : '#666', cursor: 'pointer' }}>
+                        <input type="checkbox" checked={!!opt.returnOnly} onChange={(e) => handleOptionChange(opt.id, 'returnOnly', e.target.checked)} />
+                        만기 반납
+                      </label>
+                      {opt.returnOnly && (
+                        <div style={{ color: '#b45309', fontSize: '0.72rem', marginTop: '0.1rem' }}>
+                          위 인수가는 내부 계산용(반납 차 예상 시세)입니다. 견적서에는 &apos;만기 반납&apos;으로 찍힙니다.
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <hr style={{ border: 'none', borderTop: '1px solid #eee', margin: '0.3rem 0' }} />
@@ -4534,7 +4551,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                           }}>
                             <div>보증금 {Math.round(opt.depositRate * 100)}%</div>
                             <div>선수금 {Math.round(opt.advancePaymentRate * 100)}%</div>
-                            <div>{opt.returnOnly ? `잔존가 ${Math.round(opt.residualRate * 100)}% · 만기 반납` : `인수가 ${Math.round(opt.residualRate * 100)}%`}</div>
+                            <div>{opt.returnOnly ? '만기 반납' : `인수가 ${Math.round(opt.residualRate * 100)}%`}</div>
                           </div>
                         </th>
                       );
@@ -4855,7 +4872,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                           <td style={{ textAlign: 'right', padding: '4px 4px', border: '1px solid #000' }}>{toCommaString(calc.totalCarPrice)}</td>
                           <td style={{ textAlign: 'right', padding: '4px 4px', border: '1px solid #000' }}>{toCommaString(calc.deposit)}</td>
                           <td style={{ textAlign: 'right', padding: '4px 4px', border: '1px solid #000' }}>{toCommaString(calc.advancePayment)}</td>
-                          <td style={{ textAlign: 'right', padding: '4px 4px', border: '1px solid #000' }}>{toCommaString(calc.takeoverPrice)}</td>
+                          <td style={{ textAlign: opt.returnOnly ? 'center' : 'right', padding: '4px 4px', border: '1px solid #000' }}>{opt.returnOnly ? '만기 반납' : toCommaString(calc.takeoverPrice)}</td>
                           <td style={{ textAlign: 'right', padding: '4px 4px', border: '1px solid #000', fontWeight: '700', color: '#111e38' }}>{toCommaString(calc.monthlyLeaseFee)}</td>
                         </tr>
                         <tr className="quote-sub-row" style={{ fontSize: '10.56px', height: '19.2px' }}>
@@ -4870,7 +4887,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                             {Math.round(opt.advancePaymentRate * 100)}%
                           </td>
                           <td style={{ textAlign: 'right', padding: '2px 4px', border: '1px solid #000', color: '#555', fontWeight: '600' }}>
-                            {Math.round(opt.residualRate * 100)}%
+                            {opt.returnOnly ? '' : `${Math.round(opt.residualRate * 100)}%`}
                           </td>
                           <td style={{ border: '1px solid #000' }}></td>
                         </tr>

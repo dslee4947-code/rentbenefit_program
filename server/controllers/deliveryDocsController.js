@@ -13,7 +13,7 @@ import BillingSchedule from '../models/BillingSchedule.js';
 import '../models/Company.js';
 import '../models/Customer.js';
 import { saveDocument, readSavedFile } from '../utils/documentStorageService.js';
-import { sendEndDocMail, sendTakeoverGuideMail } from '../utils/mailService.js';
+import { sendEndDocMail, sendTakeoverGuideMail, sendDamageReportMail } from '../utils/mailService.js';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { logActivity, ACTIONS } from '../utils/activityLog.js';
@@ -771,6 +771,42 @@ export const sendTakeoverGuide = async (req, res) => {
       summary: `차량 인수 안내 메일 보냄: ${partyName} ${plateNo} → ${to} (안내문·양도증명서${withPoa ? '·위임장' : ''})`
     });
     res.json({ success: true, message: `${to}(으)로 인수 안내문, 자동차양도증명서${withPoa ? ', 위임장' : ''}을 보냈습니다.${saveNote}` });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * 반납 후 손상 확인서를 고객에게 메일로 보낸다(대표님 2026-12-16). 담당자가 [보내기]를 눌렀을 때만 나간다.
+ * 확인서는 반납 안내문과 같은 08.계약만료시준비서류 > 차량번호 폴더에도 남긴다. 계약에 없는 단기렌트 차도 보낼 수 있다.
+ * @route POST /api/delivery-docs/damage-report/send (multipart: file, to, cc?, subject, body, partyName, plateNo, contractId?)
+ */
+export const sendDamageReport = async (req, res) => {
+  try {
+    if (!req.file || req.file.mimetype !== 'application/pdf') return res.status(400).json({ success: false, message: '확인서 PDF를 만들지 못했습니다.' });
+    const [to, cc, subject, body, partyName, plateNo, contractId] = ['to', 'cc', 'subject', 'body', 'partyName', 'plateNo', 'contractId']
+      .map((k) => String(req.body[k] || '').trim());
+    if (!isEmail(to)) return res.status(400).json({ success: false, message: '받는 사람 이메일을 확인해 주세요.' });
+    if (cc && !isEmail(cc)) return res.status(400).json({ success: false, message: '참조 이메일을 확인해 주세요. 한 주소만 적을 수 있습니다.' });
+    if (!subject || !body) return res.status(400).json({ success: false, message: '제목과 본문을 적어 주세요.' });
+    if (!partyName || !plateNo) return res.status(400).json({ success: false, message: '임차인명과 차량번호를 적어 주세요.' });
+
+    const fileName = fileNameOf(req.file) || '반납손상확인서.pdf';
+    await sendDamageReportMail({ to, cc, mailSubject: subject, mailBody: body, files: [{ fileName, buffer: req.file.buffer, contentType: 'application/pdf' }] });
+
+    // 폴더 저장은 메일이 나간 뒤 덤이다. 실패해도 발송은 된 것이라 알리기만 한다
+    let saveNote = ' 확인서는 회사 폴더에도 저장했습니다.';
+    try {
+      await saveDocument({ partyName, kind: 'expiry', subFolder: plateNo, fileName, fileBuffer: req.file.buffer });
+    } catch (e) {
+      saveNote = ` (확인서 파일은 폴더에 남기지 못했습니다: ${e.message})`;
+    }
+    logActivity({
+      req, dept: '계약·출고부', action: ACTIONS.CONTRACT_RETURN,
+      target: /^[a-f0-9]{24}$/.test(contractId) ? { model: 'Contract', id: contractId } : undefined,
+      summary: `반납 손상 확인서 메일 보냄: ${partyName} ${plateNo} → ${to}`
+    });
+    res.json({ success: true, message: `${to}(으)로 손상 확인서를 보냈습니다.${saveNote}` });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

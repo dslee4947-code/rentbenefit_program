@@ -105,6 +105,7 @@ const blob = await makeFittedPdf(element, { orientation: 'portrait', marginMm: 8
 | 대폐차 신고서 (1쪽 신고서 · 2쪽 별첨) | `ScrapFilingDocs.jsx` → `ScrapFilingPanel.jsx` (1쪽은 양식 그림 `public/docs/scrap-filing-form.png` 위에 글자) | 묶은 PDF를 새 창에 열어 인쇄 | `makeA4PagesPdf` | ✅ 적용 (2026-11-25) |
 | 중도해지 정산서 (구분형·요약형·상세, 맨 뒤에 중도해지 절차) · 계약종료 확인서 | `EarlySettlementSheet.jsx`, `ContractEndSheet.jsx` (공통 모양 `EndDocParts.jsx`) → `ContractEndView.jsx` | - | `makeFittedPdf` (jpeg, 여백 0, A4 크기로 그림. 메일 첨부라 png를 쓰지 않음) | ✅ 적용 (2026-11-04) |
 | 차량 반납 안내 (만기 반납 전 고객 안내) | `ReturnGuideView.jsx` (`ReturnGuideSheet`, 공통 모양 `EndDocParts.jsx`, A4 크기로 그림) | `printFitted` (여백 0, 단기렌트 요금표처럼 안내문만 왼쪽 위에 찍음) | - | ✅ 적용 (2026-11-10) |
+| 반납 후 손상 확인서 (1쪽 결론·위치, 2쪽부터 사진) | `DamageReportSheet.jsx` → `DamageReportSection.jsx` (반납 시 안내사항 맨 아래, A4 크기로 그림) | `printFitted` (여백 0, `onePage: false`. 같은 화면의 안내문은 `body.print-damage`로 숨김) | `makeFittedPdf` (jpeg, 여백 0. 메일 첨부·폴더 저장) | ✅ 적용 (2026-12-16) |
 
 새 인쇄·PDF 기능을 만들거나 위 ⏳ 항목을 고치면 이 표를 함께 고친다.
 

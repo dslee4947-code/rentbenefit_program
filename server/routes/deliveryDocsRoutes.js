@@ -10,7 +10,7 @@ import {
   saveEndDoc,
   sendEndDoc,
   getEndDocFile, getSettlementInfo, saveFactEdits,
-  getTakeoverForm, sendTakeoverGuide
+  getTakeoverForm, sendTakeoverGuide, sendDamageReport
 } from '../controllers/deliveryDocsController.js';
 import { getDepositNotices, sendDepositNotice, saveDepositPrepaid, getDepositNoticeDraft } from '../controllers/depositNoticeController.js';
 import { getReleaseReport, saveReleaseReport } from '../controllers/releaseReportController.js';
@@ -26,6 +26,8 @@ router.get('/deposit-notices', getDepositNotices);
 // 차량 인수 안내 (자금팀 > 인수 시 안내사항): 양도증명서 양식 · 안내문과 양도증명서 메일
 router.get('/takeover-form', getTakeoverForm);
 router.post('/takeover-guide/send', checkWritePermission, upload.single('file'), sendTakeoverGuide);
+// 반납 후 손상 확인서 메일 (자금팀 > 반납 시 안내사항)
+router.post('/damage-report/send', checkWritePermission, upload.single('file'), sendDamageReport);
 
 router.get('/:contractId', getDeliveryDocs);
 // 렌트출고 보고 글

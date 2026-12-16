@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceForRound, advanceMonthsOf, advanceTaxInvoice, advanceMailText } from '../../shared/advancePayment.js';
+import { advanceForRound, advanceMonthsOf, advanceTaxInvoice, advanceMailText, isAdvanceSplit } from '../../shared/advancePayment.js';
 import { insertAfterFirstParagraph } from '../utils/mailService.js';
 
 const car = { plateNo: 'A', monthlyFee: 435000, advancePayment: 14331000, advanceMonths: 60 };
@@ -24,6 +24,16 @@ test('안분액을 모두 더하면 선납금과 같고 끝전은 마지막 회�
 test('선납금이 없거나 안분이 끝난 회차에는 안내가 없다', () => {
   assert.equal(advanceMailText([{ ...car, advancePayment: 0 }], { no: 1, monthlyRent: 1 }), '');
   assert.equal(advanceTaxInvoice([car], { no: 61, monthlyRent: 435000 }), null);
+});
+
+test('남문수 대표님 계약(2026-11-24 등록)부터만 월로 나누고, 그 전 계약은 안내가 없다', () => {
+  assert.equal(isAdvanceSplit({ createdAt: '2026-11-24T00:54:37.668Z' }), true);
+  assert.equal(isAdvanceSplit({ createdAt: '2026-12-20T00:00:00Z' }), true);
+  assert.equal(isAdvanceSplit({ createdAt: '2026-09-03T04:37:16Z' }), false);
+  assert.equal(isAdvanceSplit(null), false);
+  const old = { ...car, advanceSplit: false };
+  assert.equal(advanceTaxInvoice([old], { no: 1, monthlyRent: 435000 }), null);
+  assert.equal(advanceMailText([old], { no: 1, monthlyRent: 435000 }), '');
 });
 
 test('안분 개월 수는 이번 계약 기간이 먼저', () => {

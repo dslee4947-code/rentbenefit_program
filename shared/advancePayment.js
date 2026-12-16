@@ -8,6 +8,14 @@
 // 잔액 기준은 업계 장기렌터카 약관과 같다: 잔여 선납금 = 선납금 ÷ 총 개월 수 × 아직 청구하지 않은 개월 수.
 // 10원 미만은 버리고, 버린 끝전은 마지막 회차에 몰아 넣어 합계가 선납금과 정확히 맞게 한다.
 
+/**
+ * 선납금을 월로 나눠 세금계산서에 넣는 계약인지. 남문수 대표님(배스킨라빈스 별내카페거리점) 계약부터다(대표님 2026-12-16).
+ * 그 전 계약은 선납금을 받을 때 세금계산서를 한 번에 발행해서 청구서에 월 렌트료만 적는다.
+ * 계약일은 남문수 대표님 계약이 2026-06이라 순서가 안 맞아, 프로그램에 계약을 등록한 날로 가른다.
+ */
+export const ADVANCE_SPLIT_FROM = new Date('2026-11-24T00:00:00+09:00');
+export const isAdvanceSplit = (contract) => Boolean(contract?.createdAt) && new Date(contract.createdAt) >= ADVANCE_SPLIT_FROM;
+
 /** 회차당 차감액(마지막 회차 제외)과 마지막 회차 차감액 */
 const splitOf = (total, months) => {
   const per = Math.floor(total / months / 10) * 10;
@@ -36,12 +44,13 @@ export const advanceForRound = (total, months, no) => {
 };
 
 /**
- * 계약(차량 여러 대 포함)의 n회차 선납금 내역. 선납금이 없으면 null.
- * @param {Array<object>} vehicles 차량 (advancePayment, advanceMonths, monthlyFee, plateNo)
+ * 계약(차량 여러 대 포함)의 n회차 선납금 내역. 선납금이 없거나 월로 나누지 않는 계약(advanceSplit: false)이면 null.
+ * @param {Array<object>} vehicles 차량 (advancePayment, advanceMonths, advanceSplit, monthlyFee, plateNo)
  * @param {number} no 회차
  */
 export const advanceSummary = (vehicles, no) => {
   const rows = (vehicles || [])
+    .filter((v) => v.advanceSplit !== false)
     .map((v) => {
       const a = advanceForRound(v.advancePayment, v.advanceMonths || v.paymentTerm, no);
       return a ? { ...a, plateNo: v.plateNo, total: Number(v.advancePayment), months: Number(v.advanceMonths || v.paymentTerm), billed: Number(v.monthlyFee) || 0 } : null;

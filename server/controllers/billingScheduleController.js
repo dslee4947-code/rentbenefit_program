@@ -16,7 +16,7 @@ import { saveDocument, findContractDocument, readSavedFile, getDocumentSettings,
 import { mimeTypeOf } from '../utils/oneDriveStorage.js';
 import { parseHistoryWorkbook, applyHistoryRows } from '../utils/billingHistoryImport.js';
 import XLSX from 'xlsx';
-import { advanceMonthsOf, advanceMailText } from '../../shared/advancePayment.js';
+import { advanceMonthsOf, advanceMailText, isAdvanceSplit } from '../../shared/advancePayment.js';
 import { sendInvoiceMail, draftInvoiceMail, sendFineNoticeMail, sendInternalMail } from '../utils/mailService.js';
 import { isMaintenanceKind } from '../utils/maintenance.js';
 import { recalcRound } from '../utils/roundTotal.js';
@@ -396,7 +396,7 @@ export const getScheduleByContract = async (req, res) => {
     if (!schedule) {
       return res.status(404).json({ success: false, message: '회차표가 아직 없습니다.' });
     }
-    const contract = await Contract.findById(req.params.contractId).select('contractNo termMonths contractKind rentalKind rentStartDate pricing.monthlyFee contractDate deliveryDate endDate extensionInfo').lean();
+    const contract = await Contract.findById(req.params.contractId).select('contractNo termMonths contractKind rentalKind rentStartDate pricing.monthlyFee contractDate deliveryDate endDate extensionInfo createdAt').lean();
     const found = await Vehicle.find({ contract: req.params.contractId })
       .select('code carModel plateNo monthlyFee deliveryDate advancePayment paymentTerm banking')
       .lean();
@@ -406,6 +406,7 @@ export const getScheduleByContract = async (req, res) => {
     const vehicles = found.map((v) => shortTermVehicleView(contract, v)).map((v) => ({
       ...v,
       advanceMonths: advanceMonthsOf(v, contract, schedule.totalRounds),
+      advanceSplit: isAdvanceSplit(contract), // 예전 계약은 선납금 세금계산서를 이미 한 번에 발행해 청구서에 안 적는다
       endDate: lastDayOf(vehicleEndOf(contract, v))
     }));
     // 엑셀로 보냈던 청구서 기록(드롭박스에서 읽어 넣은 것). 보관함이 회차 옆에 함께 보여 준다
@@ -588,7 +589,8 @@ const extensionLeadOf = (schedule, round) => {
 export const advanceInfoOf = async (schedule, round) => {
   const contractId = schedule?.contract?._id || schedule?.contract;
   if (!contractId) return '';
-  const contract = await Contract.findById(contractId).select('termMonths contractKind rentalKind rentStartDate pricing.monthlyFee').lean();
+  const contract = await Contract.findById(contractId).select('termMonths contractKind rentalKind rentStartDate pricing.monthlyFee createdAt').lean();
+  if (!isAdvanceSplit(contract)) return '';
   const found = await Vehicle.find({ contract: contractId }).select('plateNo monthlyFee advancePayment paymentTerm').lean();
   const vehicles = found.map((v) => shortTermVehicleView(contract, v))
     .map((v) => ({ ...v, advanceMonths: advanceMonthsOf(v, contract, schedule.totalRounds) }));
@@ -966,14 +968,15 @@ export const roundSnapshot = (round, to, context = {}) => crypto.createHash('sha
  */
 export const snapshotContextOf = async (schedule) => {
   const contractId = schedule.contract?._id || schedule.contract;
-  const contract = contractId ? await Contract.findById(contractId).select('rentalKind rentStartDate pricing.monthlyFee').lean() : null;
+  const contract = contractId ? await Contract.findById(contractId).select('rentalKind rentStartDate pricing.monthlyFee createdAt').lean() : null;
+  const split = isAdvanceSplit(contract); // 청구서에 선납금을 적는 계약만 지문에 넣는다
   const vehicles = contractId
     ? (await Vehicle.find({ contract: contractId }).select('plateNo carModel monthlyFee advancePayment paymentTerm').sort({ _id: 1 }).lean()).map((v) => shortTermVehicleView(contract, v))
     : [];
   return {
     partyName: resolvePartyName(schedule),
     // 선납금·개월 수가 바뀌면 청구서의 선납금 차감·잔액 줄이 달라진다. 승인 뒤 바뀌면 보내지 않게 함께 넣는다
-    vehicles: vehicles.map((v) => [v.plateNo || '', v.carModel || '', Number(v.monthlyFee) || 0, Number(v.advancePayment) || 0, Number(v.paymentTerm) || 0])
+    vehicles: vehicles.map((v) => [v.plateNo || '', v.carModel || '', Number(v.monthlyFee) || 0, split ? Number(v.advancePayment) || 0 : 0, Number(v.paymentTerm) || 0])
   };
 };
 

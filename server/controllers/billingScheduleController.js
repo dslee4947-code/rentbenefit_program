@@ -200,6 +200,9 @@ export const applyCarryForward = (schedule, annualRate, fromNo = 0) => {
     const prev = rounds[i - 1];
     if (round.no <= fromNo) continue;
     if (round.issuedAt) continue; // 이미 나간 청구서는 그대로 둔다
+    // 이 회차의 연체 이자까지 '연체 이자 (n~m회차)' 한 줄로 모아 넣은 회차는 사람이 맞춘 금액이라 다시 세지 않는다.
+    // 다시 세면 전월 미결제 안의 이자와 연체 이자 칸이 되살아나 같은 이자를 두 번 청구한다(동춘푸드 38회차, 대표님 2026-12-17).
+    if ((round.pastInterestCharge?.items || []).some((it) => it.onNo === round.no)) continue;
 
     const { carried, interestBase } = carryInto(rounds, round.no);
     const days = daysBetween(prev.dueDate, round.dueDate);
@@ -1899,6 +1902,17 @@ export const updateRoundPayment = async (req, res) => {
     const paid = Math.max(0, Number(req.body.paidAmount) || 0);
     const total = round.total || 0;
 
+    // 미납은 출금일이 지난 회차에만 적는다(미납 버튼·일괄 체크와 같은 규칙).
+    // 2026-12-16 동춘푸드: 지난달 37회차 대신 이번 달 38회차(출금 전) 칸에 금액을 적어 이자가 엉뚱한 달로 넘어갔다.
+    if (req.body.status !== '예정' && !(paid >= total && total > 0) && daysUntil(round.dueDate) >= -MARK_UNPAID_AFTER_DAYS) {
+      const prev = schedule.rounds.filter((r) => r.no < round.no).sort((a, b) => b.no - a.no)[0];
+      return res.status(400).json({
+        success: false,
+        message: `${round.no}회차는 출금일(${formatYmd(round.dueDate)})이 아직 안 지나 미납으로 적을 수 없습니다.`
+          + (prev ? ` 지난달 미납이면 ${prev.no}회차(출금일 ${formatYmd(prev.dueDate)})에서 [미납 처리]를 눌러 주세요.` : '')
+      });
+    }
+
     // '예정'으로 되돌리기: 아직 결과가 정해지지 않은 상태로 되돌린다
     if (req.body.status === '예정') {
       round.status = '예정';
@@ -1985,7 +1999,7 @@ export const bulkUpdateRoundStatus = async (req, res) => {
       }
 
       // 결제일이 지나야 미납으로 찍는다(결제일 다음 날부터)
-      if (status === '미납' && daysUntil(round.dueDate) >= -MARK_UNPAID_AFTER_DAYS && !t.force) {
+      if (status === '미납' && daysUntil(round.dueDate) >= -MARK_UNPAID_AFTER_DAYS) {
         skipped.push(`${t.no}회차 결제일(${round.dueDate ? new Date(round.dueDate).toISOString().slice(0, 10) : ''})이 아직 안 지남`);
         continue;
       }
@@ -3287,6 +3301,8 @@ export const refreshUnbilledInterestOf = (s, rate, now = new Date()) => {
     const carriedHere = (fromNo) => s.rounds.find((x) => x.no === fromNo)?.status === '미납'
       && s.rounds.filter((x) => x.no > fromNo && x.no < r.no).every((x) => x.issuedAt && !(x.prevUnpaid > 0));
     const charged = (fromNo) => (r.extras || []).some((e) => new RegExp(`^연체 이자 \\(${fromNo}회차`).test(e.label || ''))
+      // '연체 이자 (36~38회차)'처럼 이 회차 이자까지 모아 넣은 줄
+      || (r.pastInterestCharge?.items || []).some((it) => it.onNo === r.no && it.fromNo === fromNo)
       || (Number(r.interest) > 0 && carriedHere(fromNo));
     const items = made ? (map.get(r.no) || []).filter((it) => !charged(it.fromNo)) : [];
     const next = items.length

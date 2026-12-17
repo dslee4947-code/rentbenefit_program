@@ -619,7 +619,17 @@ function MonthlyBillingView({ showToast, currentUser, initialMonth }) {
   const saveUnpaid = (item, unpaidAmount) => {
     const total = Number(item.round?.total) || 0;
     const unpaid = Math.min(Math.max(Number(unpaidAmount) || 0, 0), total);
+    if (blockEarlyUnpaid(item.round, unpaid, item.prevRound, () => setPayInput((p) => { const next = { ...p }; delete next[item.scheduleId]; return next; }))) return undefined;
     return savePayment(item, total - unpaid);
+  };
+
+  // 출금일이 안 지난 회차에는 미납을 적지 않는다. 지난달 미납은 '전월' 칸의 [미납 처리] 한 곳에서 한다(서버도 막는다).
+  const blockEarlyUnpaid = (round, unpaid, prev, clear) => {
+    if (!(unpaid > 0) || daysSinceDue(round) > MARK_UNPAID_AFTER_DAYS) return false;
+    showToast?.(`${round.no}회차는 출금일(${ymd(round.dueDate)})이 아직 안 지나 미납으로 적을 수 없습니다.`
+      + (prev ? ` 지난달 미납이면 '전월' 칸의 [${prev.no}회차 미납 처리]를 눌러 주세요.` : ''), 'error');
+    clear();
+    return true;
   };
 
   // 지금 화면에 적혀 있어야 할 미납액. 아직 결과가 안 정해진 '예정'은 빈칸으로 둔다.
@@ -659,6 +669,8 @@ function MonthlyBillingView({ showToast, currentUser, initialMonth }) {
   const saveRoundUnpaid = (round, unpaidAmount) => {
     const total = Number(round.total) || 0;
     const unpaid = Math.min(Math.max(Number(unpaidAmount) || 0, 0), total);
+    const prev = (schedule?.rounds || []).filter((x) => x.no < round.no).sort((a, b) => b.no - a.no)[0];
+    if (blockEarlyUnpaid(round, unpaid, prev, () => setRoundPayInput((p) => { const next = { ...p }; delete next[round.no]; return next; }))) return undefined;
     return saveRoundPayment(round.no, total - unpaid);
   };
 
@@ -1219,6 +1231,21 @@ function MonthlyBillingView({ showToast, currentUser, initialMonth }) {
                             <div style={{ fontSize: '0.75rem', color: 'var(--error)', fontWeight: '700', marginTop: '0.15rem' }}>
                               {won(prev.unpaid)}
                             </div>
+                          )}
+                          {/* 지난달 미납은 여기 한 곳에서 처리한다. 누르면 이번 청구서에 붙을 미납 원금·연체 이자를 먼저 보여 준다(대표님 2026-12-17) */}
+                          {currentUser?.role !== 'viewer' && (prev.status === '미납' || (prev.status !== '입금완료' && daysSinceDue(prev) > MARK_UNPAID_AFTER_DAYS)) && (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setUnpaidFor({ ...it, round: prev }); }}
+                              title={`${prev.no}회차(지난달)가 안 들어왔으면 누르세요. 이번 ${it.round.no}회차 청구서에 미납 원금과 연체 이자가 붙습니다.`}
+                              style={{
+                                marginTop: '0.25rem', border: `1px solid ${prev.status === '미납' ? '#64748b' : '#dc2626'}`, background: '#fff',
+                                color: prev.status === '미납' ? '#475569' : '#dc2626', borderRadius: '6px',
+                                padding: '0.2rem 0.5rem', fontSize: '0.75rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap'
+                              }}
+                            >
+                              {prev.status === '미납' ? '미납 취소' : `${prev.no}회차 미납 처리`}
+                            </button>
                           )}
                         </>
                       ) : <span style={{ color: 'var(--text-muted)' }}>-</span>}

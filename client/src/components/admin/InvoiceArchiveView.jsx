@@ -62,7 +62,8 @@ const unbilledInterestUpTo = (rounds, no) => {
   const charged = chargedInterestMap(rounds);
   let amount = 0;
   let count = 0;
-  for (const r of rounds) {
+  const list = []; // 청구서의 '청구 보류 연체 이자 내역' 표
+  for (const r of [...rounds].sort((a, b) => a.no - b.no)) {
     if (r.no > no || !(Number(r.unbilledInterest?.amount) > 0)) continue;
     const items = r.unbilledInterest.items || [];
     if (!items.length) { amount += Number(r.unbilledInterest.amount); count += 1; continue; }
@@ -70,9 +71,10 @@ const unbilledInterestUpTo = (rounds, no) => {
       if ((charged.get(`${r.no}:${it.fromNo}`) || Infinity) <= no) continue;
       amount += Number(it.amount) || 0;
       count += 1;
+      list.push({ onNo: r.no, ...it });
     }
   }
-  return { amount, count };
+  return { amount, count, items: list };
 };
 
 const issueStateOf = (round) => {

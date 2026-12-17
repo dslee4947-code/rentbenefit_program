@@ -142,6 +142,40 @@ export default function InvoiceSheet({ innerRef, item, round, vehicles, total })
   // 연체 이율 안내. 계약마다 다르다(기존 고객 20%, 이후 25%). 모르면 문구를 빼고 틀린 숫자를 찍지 않는다.
   const lateRate = Number(item?.lateInterestRate || round?.interestRate || 0);
 
+  // 회차별 연체 이자 표. 청구 보류 이자와 이번에 모아 청구한 이자가 같은 모양을 쓴다(입금 계좌 안내 위).
+  const heldItems = item?.unbilledInterestToDate?.items || [];
+  const interestTable = (title, list, sum) => (
+    <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '14px', fontSize: '10.5px' }}>
+      <thead>
+        <tr><th colSpan={6} style={head}>{title}</th></tr>
+        <tr>
+          <th style={head}>청구서 회차</th>
+          <th style={head}>미납 회차</th>
+          <th style={head}>미납 원금</th>
+          <th style={head}>연체 기간</th>
+          <th style={head}>이율 · 일수</th>
+          <th style={head}>이자</th>
+        </tr>
+      </thead>
+      <tbody>
+        {list.map((it, i) => (
+          <tr key={i}>
+            <td style={{ ...cell, padding: '2px 8px', textAlign: 'center' }}>{it.onNo}회차</td>
+            <td style={{ ...cell, padding: '2px 8px', textAlign: 'center' }}>{it.fromNo}회차</td>
+            <td style={{ ...cell, padding: '2px 8px', textAlign: 'right' }}>{Number(it.principal).toLocaleString()}</td>
+            <td style={{ ...cell, padding: '2px 8px', textAlign: 'center' }}>{ymd(it.from)} ~ {ymd(it.to)}</td>
+            <td style={{ ...cell, padding: '2px 8px', textAlign: 'center' }}>연 {it.rate}% · {it.days}일</td>
+            <td style={{ ...cell, padding: '2px 8px', textAlign: 'right' }}>{Number(it.amount).toLocaleString()}</td>
+          </tr>
+        ))}
+        <tr>
+          <td colSpan={5} style={{ ...cell, textAlign: 'right', fontWeight: 700, background: '#f5f5f5' }}>합계 (미납 원금 × 연이율 × 일수 ÷ 365, 10원 미만 버림)</td>
+          <td style={{ ...cell, textAlign: 'right', fontWeight: 700, background: '#f5f5f5' }}>{Number(sum).toLocaleString()}</td>
+        </tr>
+      </tbody>
+    </table>
+  );
+
   return (
     <div ref={innerRef} className="m-doc" style={{ width: '780px', padding: '28px', background: '#fff', color: '#111', fontFamily: "'Malgun Gothic', sans-serif" }}>
       <div style={{ fontSize: '20px', fontWeight: 800, marginBottom: '16px' }}>{name}</div>
@@ -225,7 +259,8 @@ export default function InvoiceSheet({ innerRef, item, round, vehicles, total })
       )}
 
       {/* 받지 않은 연체 이자(기록용). 바로 청구하지 못해 청구서마다 누적으로 남긴다. 청구 합계에는 들어가지 않는다(대표님 지시 2026-10-20) */}
-      {(Number(item?.unbilledInterestToDate?.amount) > 0 || round?.unbilledInterest?.amount > 0) && (
+      {/* 회차별 내역이 있으면 아래 입금 계좌 안내 위에 표로 보인다(대표님 2026-12-17). 내역이 없는 예전 기록만 이 상자로 남긴다 */}
+      {!heldItems.length && (Number(item?.unbilledInterestToDate?.amount) > 0 || round?.unbilledInterest?.amount > 0) && (
         <div style={{ marginTop: '10px', padding: '6px 10px', border: '1px dashed #f59e0b', borderRadius: '4px', fontSize: '10.5px', color: '#92400e', background: '#fffbeb' }}>
           <div>
             <b>누적 연체 이자 (청구 보류) {Number(item?.unbilledInterestToDate?.amount || round?.unbilledInterest?.amount || 0).toLocaleString()}원</b>
@@ -320,37 +355,15 @@ export default function InvoiceSheet({ innerRef, item, round, vehicles, total })
       )}
 
       {/* 청구서에 넣은 연체 이자가 어느 회차의 어떤 이자인지 표로 보인다. 합계에는 기타 청구 줄로 들어가 있다(대표님 지시 2026-10-28, 표로 바꿈 2026-12-17) */}
-      {round?.pastInterestCharge?.amount > 0 && round.extras?.some((e) => e.label === round.pastInterestCharge.label) && (
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '14px', fontSize: '10.5px' }}>
-          <thead>
-            <tr><th colSpan={6} style={head}>{round.pastInterestCharge.label} 내역</th></tr>
-            <tr>
-              <th style={head}>청구 회차</th>
-              <th style={head}>미납 회차</th>
-              <th style={head}>미납 원금</th>
-              <th style={head}>연체 기간</th>
-              <th style={head}>이율 · 일수</th>
-              <th style={head}>이자</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(round.pastInterestCharge.items || []).map((it, i) => (
-              <tr key={i}>
-                <td style={{ ...cell, textAlign: 'center' }}>{it.onNo}회차</td>
-                <td style={{ ...cell, textAlign: 'center' }}>{it.fromNo}회차</td>
-                <td style={{ ...cell, textAlign: 'right' }}>{Number(it.principal).toLocaleString()}</td>
-                <td style={{ ...cell, textAlign: 'center' }}>{ymd(it.from)} ~ {ymd(it.to)}</td>
-                <td style={{ ...cell, textAlign: 'center' }}>연 {it.rate}% · {it.days}일</td>
-                <td style={{ ...cell, textAlign: 'right' }}>{Number(it.amount).toLocaleString()}</td>
-              </tr>
-            ))}
-            <tr>
-              <td colSpan={5} style={{ ...cell, textAlign: 'right', fontWeight: 700, background: '#f5f5f5' }}>합계 (미납 원금 × 연이율 × 일수 ÷ 365, 10원 미만 버림)</td>
-              <td style={{ ...cell, textAlign: 'right', fontWeight: 700, background: '#f5f5f5' }}>{Number(round.pastInterestCharge.amount).toLocaleString()}</td>
-            </tr>
-          </tbody>
-        </table>
+      {/* 청구하지 않고 쌓아 둔 연체 이자. 청구액에는 들어가지 않는다(대표님 지시 2026-10-20, 표로 2026-12-17) */}
+      {heldItems.length > 0 && interestTable(
+        `청구 보류 연체 이자 내역 (${heldItems[0].onNo}~${heldItems[heldItems.length - 1].onNo}회차 청구서 · 이번 청구액에 포함하지 않음)`,
+        heldItems,
+        Number(item.unbilledInterestToDate.amount) || 0
       )}
+
+      {round?.pastInterestCharge?.amount > 0 && round.extras?.some((e) => e.label === round.pastInterestCharge.label)
+        && interestTable(`${round.pastInterestCharge.label} 내역 (이번 청구액에 포함)`, round.pastInterestCharge.items || [], round.pastInterestCharge.amount)}
 
       {/* 렌트베네핏 입금 계좌. 맨 위에 두면 아직 출금일 전인데 미납 고객처럼 보여 아래 안내로 둔다(대표님 지시 2026-10-19) */}
       <div style={{ marginTop: '14px', padding: '8px 10px', border: '1px solid #ddd', borderRadius: '4px', fontSize: '10.5px', color: '#444', background: '#fafafa' }}>

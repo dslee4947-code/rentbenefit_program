@@ -118,7 +118,9 @@ export const unbilledInterestToDate = (rounds, no) => {
     .flatMap((r) => (r.pastInterestCharge?.items || []).map((it) => `${it.onNo}:${it.fromNo}`)));
   let amount = 0;
   let count = 0;
-  for (const r of rounds || []) {
+  // 청구서에 '청구 보류 연체 이자 내역' 표로 보인다(대표님 2026-12-17)
+  const list = [];
+  for (const r of [...(rounds || [])].sort((a, b) => a.no - b.no)) {
     if (r.no > no || !(Number(r.unbilledInterest?.amount) > 0)) continue;
     const items = r.unbilledInterest.items || [];
     if (!items.length) { amount += Number(r.unbilledInterest.amount); count += 1; continue; }
@@ -126,9 +128,10 @@ export const unbilledInterestToDate = (rounds, no) => {
       if (charged.has(`${r.no}:${it.fromNo}`)) continue;
       amount += Number(it.amount) || 0;
       count += 1;
+      list.push({ onNo: r.no, fromNo: it.fromNo, principal: it.principal, from: it.from, to: it.to, days: it.days, rate: it.rate, amount: it.amount });
     }
   }
-  return { amount, count };
+  return { amount, count, items: list };
 };
 
 /**

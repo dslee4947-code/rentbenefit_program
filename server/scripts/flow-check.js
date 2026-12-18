@@ -132,7 +132,7 @@ const steps = [
       email, password, name: '흐름점검', phone: '010-0000-0000', department: '점검', agreedToTerms: true
     }, { expect: [201] });
     // 가입하면 승인 대기다. 시험 DB라 여기서 바로 승인하고 편집 권한을 준다.
-    await mongoose.connection.collection('users').updateOne({ email }, { $set: { status: 'ACTIVE', role: 'editor' } });
+    await mongoose.connection.collection('users').updateOne({ email }, { $set: { status: 'ACTIVE', role: 'editor', financeTeam: true } });
     const login = await fetch(`${BASE}/api/users/login`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password })
     }).then((r) => r.json());
@@ -318,6 +318,15 @@ const steps = [
     const denied = await fetch(`${BASE}/api/dashboard/executive`, { headers: { Authorization: `Bearer ${token}` } });
     check('직원(editor) 계정은 경영 요약을 볼 수 없다', denied.status === 403, `HTTP ${denied.status}`);
 
+    // 시험 계약은 2026-09에 시작해, 점검을 돌리는 날에 따라 2회차 이후 출금일이 이미 지났을 수 있다.
+    // 지난 회차를 모두 입금으로 찍어 두어야 '기록 끊김 없음'을 날짜와 상관없이 확인할 수 있다(2026-12-18).
+    const cur = await api('GET', `/api/billing-schedules/contract/${ctx.contract._id}`);
+    for (const r of cur?.schedule?.rounds || []) {
+      if (r.no > 1 && r.status !== '입금완료' && new Date(r.dueDate) < new Date()) {
+        await api('PATCH', `/api/billing-schedules/${ctx.schedule._id}/rounds/${r.no}/payment`, { paidAmount: r.total, paidAt: r.dueDate });
+      }
+    }
+
     await mongoose.connection.collection('users').updateOne({ email: 'flowcheck@rentbenefit.test' }, { $set: { role: 'admin' } });
     const ex = await api('GET', '/api/dashboard/executive');
     // 시험 자료: 그랜저(장기렌트, 월 890,000) 1대 운용 + 쏘렌토(계약중, 월 650,000) 1대 출고 대기
@@ -340,6 +349,8 @@ const steps = [
 
   ['11. 만기 처리 — 계약 연장 (계약·출고부)', async () => {
     const oid = (id) => new mongoose.Types.ObjectId(String(id));
+    // 서명 완료본 없이 연장을 먼저 반영하는 것은 관리자만 할 수 있다(대표님 규칙). 이 단계는 관리자로 하고 끝나면 되돌린다.
+    await mongoose.connection.collection('users').updateOne({ email: 'flowcheck@rentbenefit.test' }, { $set: { role: 'admin' } });
     const preview = await api('GET', `/api/contracts/${ctx.contract._id}/extension-preview`);
     check('연장 번호가 기존 번호 -1로 제안된다', preview?.contractNo === `${ctx.contract.contractNo}-1`, preview?.contractNo);
 
@@ -411,6 +422,7 @@ const steps = [
     check('끝난 계약은 보관(상태 덮어쓰기)할 수 없다', true);
     const stillThere = await mongoose.connection.collection('vehicles').countDocuments({ _id: oid(ctx.vehicle._id) });
     check('차량은 그대로 있다', stillThere === 1);
+    await mongoose.connection.collection('users').updateOne({ email: 'flowcheck@rentbenefit.test' }, { $set: { role: 'editor' } });
 
     ctx.ext2 = res2?.contract;
 
@@ -461,8 +473,12 @@ const steps = [
     const card = await api('GET', '/api/short-term-rates');
     const k5 = (card?.cars || []).find((c) => c.plateNo === '88하8888');
     check('단가표에 단기렌트 차가 나온다', !!k5, `${(card?.cars || []).length}대`);
-    check('1개월 = 차령 반영 월 목표(110만 원)', k5?.rates?.month === 1100000, `${k5?.rates?.month}`);
-    check('1일 = 1개월 × 10%(2,500원 올림), 1주 = 1일 × 4', k5?.rates?.day === 110000 && k5?.rates?.week === 440000, `${k5?.rates?.day} / ${k5?.rates?.week}`);
+    // 1개월 요금은 2026-10-28부터 엑셀 '단기렌트 계산식'(차량가 36개월 회수·반기마다 내림)으로 낸다. 금액은 규칙에 따라 바뀌므로
+    // 정확한 값 대신 범위와 1일·1주와의 관계를 본다(예전 점검은 견적 식 110만 원을 기대해 10월 말부터 틀렸다. 2026-12-18).
+    const month = k5?.rates?.month;
+    check('1개월 요금이 엑셀 식으로 나온다(K5 100~150만 원, 1만 원 단위)', month >= 1000000 && month <= 1500000 && month % 10000 === 0, `${month}`);
+    check('1일 = 1개월 × 10%(5천 원 단위), 1주 = 1일 × 4', k5?.rates?.day === Math.ceil(month * 0.1 / 5000) * 5000 && k5?.rates?.week === k5?.rates?.day * 4, `${k5?.rates?.day} / ${k5?.rates?.week}`);
+    const weekBefore = k5?.rates?.week;
     check('하이브리드 K5는 사고대차 등급을 배기량(1,598cc 소형)이 아니라 K5 2.0 기준 중형 C로 잡는다', k5?.insurer?.grade === 'C' && k5?.insurer?.basis === 'hybrid', `${k5?.insurer?.grade} ${k5?.insurer?.basis}`);
     check('렌터카 차령 만료일이 나온다(소형 5년)', k5?.rentalLife?.years === 5, JSON.stringify(k5?.rentalLife));
     check('계산기용 공휴일 목록이 온다', Array.isArray(card?.holidays) && card.holidays.length > 0, `${card?.holidays?.length}일`);
@@ -470,7 +486,7 @@ const steps = [
     await api('PUT', '/api/short-term-rates', { vehicles: { [k5.ledgerId]: { day: 99000, renting: true } } });
     const after = (await api('GET', '/api/short-term-rates'))?.cars?.find((c) => c.plateNo === '88하8888');
     check('직접 정한 1일 요금과 대여 중 표시가 저장된다', after?.rates?.day === 99000 && after?.overridden?.day && after?.renting === true, `${after?.rates?.day} ${after?.renting}`);
-    check('1주는 계산값 그대로다', after?.rates?.week === 440000, `${after?.rates?.week}`);
+    check('1주는 계산값 그대로다', after?.rates?.week === weekBefore, `${after?.rates?.week}`);
 
     // 요금 규칙은 관리자만
     await api('PUT', '/api/short-term-rates', { policy: { dayRatio: 0.12 } }, { expect: [403] });
@@ -559,10 +575,16 @@ const steps = [
   ['회사 장부: 자금팀 엑셀 올리기 → 계정 바꾸기 → 고친 엑셀 다시 올리기', async () => {
     const oid = (id) => new mongoose.Types.ObjectId(String(id));
     const db = () => mongoose.connection;
-    // 급여가 보이는 장부라 편집 권한으로는 열리지 않는다
+    // 급여가 보이는 장부라 자금팀이 아니면 열리지 않는다
+    await mongoose.connection.collection('users').updateOne({ email: 'flowcheck@rentbenefit.test' }, { $set: { financeTeam: false } });
     await api('GET', '/api/company-book/summary', null, { expect: [403] });
-    check('편집 권한으로는 회사 장부를 볼 수 없다', true);
-    await mongoose.connection.collection('users').updateOne({ email: 'flowcheck@rentbenefit.test' }, { $set: { role: 'admin' } });
+    check('자금팀이 아니면 회사 장부를 볼 수 없다', true);
+    // 원장·청구 자료도 서버에서 자금팀만 연다(2026-12-18). 견적서 화면이 쓰는 계약별 회차 조회만 예외다.
+    await api('GET', '/api/ledgers/labels', null, { expect: [403] });
+    await api('GET', '/api/billing-schedules/due', null, { expect: [403] });
+    await api('GET', `/api/billing-schedules/contract/${ctx.contract._id}`);
+    check('자금팀이 아니면 원장·청구 목록이 막히고, 견적서용 계약 회차 조회는 열린다', true);
+    await mongoose.connection.collection('users').updateOne({ email: 'flowcheck@rentbenefit.test' }, { $set: { role: 'admin', financeTeam: true } });
 
     // 자금팀 엑셀과 같은 모양: 1행 칸 제목, 7행부터 내역·금액·날짜
     const book = (rows) => {

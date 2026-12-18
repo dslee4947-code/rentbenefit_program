@@ -23,8 +23,47 @@ on:
   workflow_dispatch:
 
 jobs:
+  # 올리기 전에 자동으로 점검한다. 하나라도 틀리면 아래 배포를 하지 않는다(대표님 2026-12-18, 34번).
+  #  1) 계산 시험(npm test): 견적·이자·미납·정산 계산식 — DB 없이 몇 초
+  #  2) 업무 흐름 점검(flow-check): 문의 → 견적 → 계약 → 청구 → 입금 → 원장 → 연장·반납·인수까지
+  #     실제 서버를 띄워 화면이 부르는 순서대로 돌린다. 여기서만 쓰는 빈 시험 DB를 쓰고, 메일·OneDrive·Outlook은 연결하지 않는다.
+  check:
+    name: 올리기 전 점검
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    env:
+      # 서버 코드가 '오늘'을 한국 날짜로 계산한다(운영 서버도 Asia/Seoul)
+      TZ: Asia/Seoul
+      # 시험 서버 전용 로그인 키. 운영 키와 다르다.
+      JWT_SECRET: flowcheck-only-secret
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v4
+
+      - name: Node 설치
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: 라이브러리 설치
+        run: npm ci --prefix server
+
+      - name: 계산 시험
+        run: npm test --prefix server
+
+      - name: 업무 흐름 점검
+        working-directory: server
+        run: node scripts/flow-check.js
+
   deploy:
     name: 도쿄 서버에 올리기
+    needs: check
     runs-on: ubuntu-latest
 
     # 배포가 겹치면 서로 덮어써서 어느 것이 올라갔는지 알 수 없다. 한 번에 하나만 돌린다.

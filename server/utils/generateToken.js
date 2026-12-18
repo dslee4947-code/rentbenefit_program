@@ -10,7 +10,7 @@ const generateToken = (id) => {
   const secret = getJwtSecret();
   
   return jwt.sign({ id }, secret, {
-    expiresIn: '30d', // 30일간 유효
+    expiresIn: '7d', // 7일간 유효 (대표님 2026-12-18, 예전 30일)
   });
 };
 

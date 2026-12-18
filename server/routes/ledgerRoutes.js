@@ -18,9 +18,12 @@ import {
   getLedgerShortTerm
 } from '../controllers/ledgerController.js';
 import { recordSale, cancelSale } from '../controllers/vehicleSaleController.js';
-import { checkWritePermission } from '../middleware/roleMiddleware.js';
+import { checkWritePermission, checkFinancePermission } from '../middleware/roleMiddleware.js';
 
 const router = express.Router();
+
+// 자금팀 자료라 서버에서도 자금팀만 연다 (메뉴만 숨기면 주소를 직접 쳐서 볼 수 있었다. 2026-12-18)
+router.use(checkFinancePermission);
 
 // 고정 경로를 :id 보다 먼저 선언해야 'linkable-vehicles'가 id로 잘못 해석되지 않는다
 router.get('/linkable-vehicles', getLinkableVehicles);

@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from './jwtSecret.js';
 
 /**
  * JWT 토큰을 생성하는 함수
@@ -6,8 +7,7 @@ import jwt from 'jsonwebtoken';
  * @returns {string} JWT 토큰
  */
 const generateToken = (id) => {
-  // .env에 JWT_SECRET이 없을 때 대비한 기본 키값 지정
-  const secret = process.env.JWT_SECRET || 'rentbenefitsecretkey12345';
+  const secret = getJwtSecret();
   
   return jwt.sign({ id }, secret, {
     expiresIn: '30d', // 30일간 유효

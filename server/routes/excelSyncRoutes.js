@@ -1,12 +1,15 @@
 import express from 'express';
-import { checkAdminPermission } from '../middleware/roleMiddleware.js';
+import { checkAdminPermission, checkFinancePermission } from '../middleware/roleMiddleware.js';
 import { runExcelAutoSync, getExcelAutoSyncStatus, setExcelSyncSwitch } from '../utils/excelAutoSync.js';
 
 /**
  * 자금팀 엑셀(OneDrive) 자동 갱신 상태와 [지금 갱신] (utils/excelAutoSync.js).
- * 상태는 원장 화면을 보는 사람 누구나, 실행은 관리자만(회사 장부의 급여가 함께 바뀐다).
+ * 상태는 원장 화면을 보는 자금팀, 실행은 관리자만(회사 장부의 급여가 함께 바뀐다).
  */
 const router = express.Router();
+
+// 자금팀 자료라 서버에서도 자금팀만 연다 (메뉴만 숨기면 주소를 직접 쳐서 볼 수 있었다. 2026-12-18)
+router.use(checkFinancePermission);
 
 router.get('/status', async (req, res) => {
   try {

@@ -39,11 +39,19 @@ import {
   getMailDraft,
   getExcelInvoiceCheck
 } from '../controllers/billingScheduleController.js';
-import { checkWritePermission } from '../middleware/roleMiddleware.js';
+import { checkWritePermission, checkFinancePermission } from '../middleware/roleMiddleware.js';
 import { getUnpaidCustomers, sendUnpaidNotice } from '../controllers/unpaidNoticeController.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 const router = express.Router();
+
+// 청구 자료라 서버에서도 자금팀만 연다 (메뉴만 숨기면 주소를 직접 쳐서 볼 수 있었다. 2026-12-18)
+// 예외: 견적서 화면(재렌트 견적)이 계약의 회차를 읽는 GET /contract/:contractId 하나.
+router.use((req, res, next) => (
+  req.method === 'GET' && /^\/contract\/[^/]+\/?$/.test(req.path)
+    ? next()
+    : checkFinancePermission(req, res, next)
+));
 
 // 고정 경로를 :id 보다 먼저 선언해야 'due'가 id로 잘못 해석되지 않는다
 router.get('/due', getDueRounds);

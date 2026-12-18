@@ -189,7 +189,9 @@ function DashboardView({ setActiveTab, showToast, currentUser }) {
   }, [isError]);
 
   const stats = data?.stats || DEFAULT_STATS;
-  const notifications = data?.notifications || [];
+  // 청구서 발송 일정은 캘린더에만 둔다. 보낸 뒤에도 '예정'으로 남아 쌓이면서(11/18 기준 110건)
+  // 검사·만기처럼 정말 급한 일정을 묻어 버렸다. (대표님 2026-12-18 "방법2 대시보드에서 빼기")
+  const notifications = (data?.notifications || []).filter((it) => it.type !== '청구서발송');
   const loading = isLoading && !data;
   // 대표(관리자)는 경영 요약을 먼저 본다. 고객 수·일정 수 같은 업무용 숫자 카드는 판단에 쓰이지 않아 감춘다.
   const isExecutive = currentUser?.role === 'admin';

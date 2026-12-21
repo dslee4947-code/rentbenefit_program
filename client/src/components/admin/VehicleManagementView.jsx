@@ -236,6 +236,9 @@ const EMPTY_FORM = {
 /** 장기렌트인데 실운전자(이름·전화)가 비어 있는 차 */
 const lacksDriver = (v) => v.status === '장기렌트' && !(v.driverInfo?.name || v.driverInfo?.phone || v.driver);
 
+/** 정비 포함 차인지. 일반정비 '가입'이면 순회정비·소모품교환도 함께 가입이다 */
+const hasMaintenance = (v) => v.maintenance?.generalMaintenance === '가입';
+
 function VehicleManagementView({ showToast, currentUser }) {
   const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -244,6 +247,8 @@ function VehicleManagementView({ showToast, currentUser }) {
   const [statusFilter, setStatusFilter] = useState('all');
   // 실운전자를 아직 안 넣은 장기렌트 차만 보기(대표님 2026-11-20, 렌트 차량 AS 맨 앞 칸이 이 값을 쓴다)
   const [noDriverOnly, setNoDriverOnly] = useState(false);
+  // 정비 포함·미포함 계약사만 보기(대표님 2026-12-21). 'all' | 'in' | 'out'
+  const [maintFilter, setMaintFilter] = useState('all');
   const [stats, setStats] = useState({ total: 0, '계약중': 0, '장기렌트': 0, '단기렌트': 0, '재고': 0, '거래완료': 0 });
 
   const [showModal, setShowModal] = useState(false);
@@ -915,9 +920,13 @@ function VehicleManagementView({ showToast, currentUser }) {
   // 표 머리글을 눌러 정렬한다. 검색·상태는 서버가 걸러 주고, 정렬은 받아 온 목록에서 한다.
   // 정렬을 고르지 않았을 때는 기본 순서(상태 -> 최근 출고순)로 보여 준다.
   const noDriverCount = useMemo(() => vehicles.filter(lacksDriver).length, [vehicles]);
+  const maintCount = useMemo(() => vehicles.filter(hasMaintenance).length, [vehicles]);
   const orderedVehicles = useMemo(
-    () => (noDriverOnly ? vehicles.filter(lacksDriver) : [...vehicles]).sort(byDefaultOrder),
-    [vehicles, noDriverOnly]
+    () => vehicles
+      .filter((v) => !noDriverOnly || lacksDriver(v))
+      .filter((v) => maintFilter === 'all' || hasMaintenance(v) === (maintFilter === 'in'))
+      .sort(byDefaultOrder),
+    [vehicles, noDriverOnly, maintFilter]
   );
   const sort = useTableSort(orderedVehicles, VEHICLE_COLUMNS);
   const sortedVehicles = sort.rows;
@@ -1036,12 +1045,22 @@ function VehicleManagementView({ showToast, currentUser }) {
             <option key={key} value={key}>{label}</option>
           ))}
         </select>
+        <select
+          value={maintFilter}
+          onChange={(e) => setMaintFilter(e.target.value)}
+          title="일반정비 가입 여부로 거릅니다. 대수는 지금 검색·상태에 맞는 차 기준입니다"
+          style={{ padding: '0.6rem 0.8rem', border: `1px solid ${maintFilter !== 'all' ? 'var(--primary)' : 'var(--border-color)'}`, borderRadius: '8px', fontSize: '0.85rem', cursor: 'pointer' }}
+        >
+          <option value="all">정비 전체</option>
+          <option value="in">정비 포함 ({maintCount}대)</option>
+          <option value="out">정비 미포함 ({vehicles.length - maintCount}대)</option>
+        </select>
         {/* 정렬 - 표 머리글을 눌러도 같은 기준으로 바뀝니다 */}
         <SortControls
           sort={sort}
           defaultLabel="기본 순서 (상태 · 최근 출고순)"
-          show={sort.active || Boolean(searchTerm) || statusFilter !== 'all' || noDriverOnly}
-          onReset={() => { setSearchTerm(''); setStatusFilter('all'); setNoDriverOnly(false); }}
+          show={sort.active || Boolean(searchTerm) || statusFilter !== 'all' || noDriverOnly || maintFilter !== 'all'}
+          onReset={() => { setSearchTerm(''); setStatusFilter('all'); setNoDriverOnly(false); setMaintFilter('all'); }}
         />
         <button
           type="button"
@@ -1122,6 +1141,8 @@ function VehicleManagementView({ showToast, currentUser }) {
                 <tr><td colSpan={VEHICLE_COLUMNS.length + 1} style={{ textAlign: 'center', padding: '2rem' }}>로딩 중...</td></tr>
               ) : vehicles.length === 0 ? (
                 <tr><td colSpan={VEHICLE_COLUMNS.length + 1} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>등록된 차량이 없습니다.</td></tr>
+              ) : sortedVehicles.length === 0 ? (
+                <tr><td colSpan={VEHICLE_COLUMNS.length + 1} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>조건에 맞는 차량이 없습니다.</td></tr>
               ) : (
                 staticRows
               )}

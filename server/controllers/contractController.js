@@ -15,6 +15,7 @@ import { normalizeMaintenance } from '../utils/maintenance.js';
 import { computeSupplyPrice } from '../utils/vehiclePricing.js';
 import { logActivity, ACTIONS } from '../utils/activityLog.js';
 import { ensureContractDocument, refreshContractDocumentFor } from '../utils/contractDocumentValues.js';
+import ContractDocument from '../models/ContractDocument.js';
 
 // 견적에서 넘어온 계약이면 전자계약서를 바로 만들어 둔다(견적 내용으로 빈칸이 채워진다).
 // 계약서 양식이 아직 없거나 만들다 실패해도 계약 저장은 그대로 끝나야 하므로 오류는 로그만 남긴다.
@@ -515,16 +516,20 @@ export const createContract = async (req, res) => {
     // 5. If quoteId is provided, mark quote status as converted
     if (quoteId) {
       await Quote.findByIdAndUpdate(quoteId, { status: '계약전환' });
-      await createDocumentFromQuote(savedContract._id, req);
     }
+    // 견적 없이 계약서 등록에서 바로 등록해도 전자계약서를 만들어 둔다(2026-12-22 주식회사 레이 그랜저).
+    // 화면은 등록 뒤 이 계약서를 연다.
+    await createDocumentFromQuote(savedContract._id, req);
 
     const populatedContract = await Contract.findById(savedContract._id)
       .populate('customer')
       .populate('vehicle')
       .populate('vehicles')
-      .populate('companyId', 'name bizNo bizType');
+      .populate('companyId', 'name bizNo bizType')
+      .lean();
+    const contractDocument = await ContractDocument.findOne({ contract: savedContract._id, extensionPending: { $ne: true } }).select('_id').lean();
 
-    res.status(201).json(populatedContract);
+    res.status(201).json({ ...populatedContract, contractDocumentId: contractDocument?._id || null });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -697,15 +702,19 @@ export const updateContract = async (req, res) => {
       if (updatedContract.quote) {
         await Quote.findByIdAndUpdate(updatedContract.quote, { status: '계약전환' });
       }
-      // 차량이 생겼으니 전자계약서의 차량 코드·보험·정비 칸을 다시 채운다(고친 칸은 그대로)
+      // 차량이 생겼으니 전자계약서의 차량 코드·보험·정비 칸을 다시 채운다(고친 칸은 그대로).
+      // 견적 없이 임시저장했던 계약이라 계약서가 없으면 지금 만든다
+      await createDocumentFromQuote(updatedContract._id, req);
       await refreshContractDocumentFor(updatedContract._id);
 
       const populated = await Contract.findById(updatedContract._id)
         .populate('customer')
         .populate('vehicle')
-      .populate('vehicles')
-        .populate('companyId', 'name bizNo bizType');
-      return res.json(populated);
+        .populate('vehicles')
+        .populate('companyId', 'name bizNo bizType')
+        .lean();
+      const contractDocument = await ContractDocument.findOne({ contract: updatedContract._id, extensionPending: { $ne: true } }).select('_id').lean();
+      return res.json({ ...populated, contractDocumentId: contractDocument?._id || null });
     }
 
     if (contract.vehicle && req.body.vehicleInfo) {

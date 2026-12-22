@@ -675,6 +675,7 @@ function AdminDashboard({ showToast, currentUser, onLogout, onUpdateUser }) {
               setActiveTab={navigateToTab}
               showToast={showToast}
               currentUser={currentUser}
+              openContractDocument={(id) => { setOpenContractDocId(id); navigateToTab('contract-docs'); }}
             />
           )}
 

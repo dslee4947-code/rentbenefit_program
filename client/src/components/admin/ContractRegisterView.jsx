@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Save, Plus, Trash2, FileSignature, ChevronDown, ChevronUp, ArrowLeft, UserPlus, Users, Upload, Download, List, Edit, Search, Clock, Truck, FolderCheck, RotateCcw, CalendarPlus, FileCheck2 } from 'lucide-react';
 import ContractExtendDialog from './ContractExtendDialog.jsx';
 import SignedDocsDialog from './SignedDocsDialog.jsx';
@@ -37,7 +37,10 @@ const EMPTY_VEHICLE = {
   vin: ''
 };
 
-function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefilledContractData, setPrefilledContractData, setActiveTab, showToast, currentUser }) {
+function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefilledContractData, setPrefilledContractData, setActiveTab, showToast, currentUser, openContractDocument }) {
+  // 등록·임시저장 버튼을 두 번 눌러 계약이 둘씩 생기지 않게 한다(2026-12-22 주식회사 레이 그랜저 3건)
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [customers, setCustomers] = useState([]);
   const [contracts, setContracts] = useState([]);
   // 보관된 계약은 목록에서 감춰진다. 되돌리려면 이 값을 켜서 함께 불러온다.
@@ -1212,6 +1215,9 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
       return;
     }
 
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
       const isEditMode = !!prefilledContractData;
       const payload = { ...buildContractPayload(), status: '진행중', finalize: true };
@@ -1238,16 +1244,22 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
           createsVehicle ? '계약서가 성공적으로 등록되었으며 일정이 자동 생성되었습니다!' : '계약서가 성공적으로 수정되었습니다!',
           'success'
         );
+        const saved = await response.json().catch(() => ({}));
         setPrefilledQuoteData(null);
         setPrefilledContractData(null);
         resetAllStates();
-        setActiveTab('delivery-prep');
+        // 새로 등록하면 전자계약서를 연다(서명 받을 계약서). 이미 등록된 계약을 고친 것이면 출고 준비로 간다
+        if (createsVehicle && saved?.contractDocumentId && openContractDocument) openContractDocument(saved.contractDocumentId);
+        else setActiveTab('delivery-prep');
       } else {
         const err = await response.json();
         showToast(err.message || '계약 저장 실패', 'error');
       }
     } catch (err) {
       showToast('서버 저장 실패', 'error');
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -1350,6 +1362,9 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
       return;
     }
 
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
       const payload = buildContractPayload();
       const isEditMode = !!prefilledContractData;
@@ -1377,6 +1392,9 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
       }
     } catch (err) {
       showToast('서버 저장 실패', 'error');
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -2644,6 +2662,7 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
           <button
             type="button"
             onClick={handleSaveDraft}
+            disabled={submitting}
             style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#fff', color: 'var(--text-main)', border: '1px solid var(--border-color)', padding: '0.6rem 1.5rem', borderRadius: '8px', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem' }}
           >
             <Clock size={16} /> 임시저장
@@ -2651,9 +2670,10 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
         )}
         <button
           type="submit"
-          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'var(--primary)', color: '#fff', border: 'none', padding: '0.6rem 1.5rem', borderRadius: '8px', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem' }}
+          disabled={submitting}
+          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: submitting ? '#94a3b8' : 'var(--primary)', color: '#fff', border: 'none', padding: '0.6rem 1.5rem', borderRadius: '8px', fontWeight: '700', cursor: submitting ? 'wait' : 'pointer', fontSize: '0.85rem' }}
         >
-          <Save size={16} /> 출고 준비로 전환
+          <Save size={16} /> {submitting ? '저장 중…' : prefilledContractData?.vehicle ? '저장 (출고 준비로)' : '등록 → 전자계약서 작성'}
         </button>
       </div>
 

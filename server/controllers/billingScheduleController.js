@@ -13,6 +13,7 @@ import { buildDueDates, resolveFirstDueDate, calcDailyRent, calcLateInterest, da
 import { isHoliday } from '../utils/koreanHolidays.js';
 import { recipientOf } from '../../shared/billingRecipient.js';
 import { saveDocument, findContractDocument, readSavedFile, getDocumentSettings, fillPattern } from '../utils/documentStorageService.js';
+import { plannedRound, withRentalAgreement, rentalAgreementPdf } from '../utils/rentalAgreement.js';
 import { mimeTypeOf } from '../utils/oneDriveStorage.js';
 import { parseHistoryWorkbook, applyHistoryRows } from '../utils/billingHistoryImport.js';
 import XLSX from 'xlsx';
@@ -357,6 +358,14 @@ export const buildScheduleForContract = async (contractId) => {
     const kept = keptByNo.get(no);
     if (kept) return kept;
     const fresh = { no, dueDate, monthlyRent, total: monthlyRent, status: '예정' };
+    // 회차별 계획이 있는 계약(에이치와이파트너즈)은 구간마다 정한 렌트료·차로 채운다. 쉬는 달은 0원으로 끝난 회차다
+    const planned = plannedRound(existing?.rentalPlan, no, dueDate);
+    if (planned) {
+      fresh.monthlyRent = planned.monthlyRent;
+      fresh.total = planned.monthlyRent;
+      if (planned.rentalCar) fresh.rentalCar = planned.rentalCar;
+      if (planned.rest) Object.assign(fresh, { status: '입금완료', paidAmount: 0, note: planned.note || '쉬는 달 — 회차별 계획' });
+    }
     const old = existing?.rounds.find((r) => r.no === no);
     return old ? keepRoundEdits(fresh, old) : fresh;
   });
@@ -1179,6 +1188,8 @@ export const approveAutoSend = async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
       return res.status(400).json({ success: false, message: '받는 사람 이메일이 없거나 형식이 맞지 않습니다.' });
     }
+    // 단기 임대 계약서를 함께 보내는 계약은 청구서 뒤에 그달 계약서를 붙여 저장한다(저장·해시·발송이 모두 붙인 파일)
+    req.file.buffer = await withRentalAgreement(schedule, round, req.file.buffer, round.total);
     // 화면이 PDF에 그린 청구액과 지금 저장된 청구액이 같아야 한다. 그사이 입금·이월이 바뀌었으면
     // PDF와 메일 본문의 금액이 서로 달라진다.
     if (req.body.expectedTotal !== undefined && Number(req.body.expectedTotal) !== Number(round.total || 0)) {
@@ -1264,6 +1275,7 @@ export const testSendInvoice = async (req, res) => {
     if (customerMails.includes(to.toLowerCase())) {
       return res.status(400).json({ success: false, message: '고객 주소로는 시험 메일을 보낼 수 없습니다. 회사 시험 주소를 넣어 주세요.' });
     }
+    req.file.buffer = await withRentalAgreement(schedule, round, req.file.buffer, Number(req.body.total ?? round.total));
 
     const extraFiles = [];
     for (const att of round.attachments || []) {
@@ -1807,6 +1819,7 @@ export const issueRound = async (req, res) => {
       ? resolvePartyName(schedule)
       : (req.body.companyName || '거래처');
     const contractNo = invoiceFolderOf(schedule);
+    req.file.buffer = await withRentalAgreement(schedule, round, req.file.buffer, round.total);
     const fileName = await invoiceFileNameOf(partyName, round);
 
     if (String(req.body.sendEmail) === 'true') {
@@ -3458,6 +3471,27 @@ export const getExcelInvoiceCheck = async (req, res) => {
     const { files, sheets } = await loadInvoiceSheets();
     const result = await compareInvoiceSheets(month, sheets);
     res.json({ success: true, files, ...result });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * 이 회차 청구서에 붙는 단기 임대 계약서만 PDF로 본다(미리 보기).
+ *
+ * @route GET /api/billing-schedules/:id/rounds/:no/rental-agreement
+ */
+export const getRentalAgreementFile = async (req, res) => {
+  try {
+    const schedule = await BillingSchedule.findById(req.params.id).select('rentalAgreementTemplate rounds').lean();
+    if (!schedule) return res.status(404).json({ success: false, message: '회차표를 찾을 수 없습니다.' });
+    const round = schedule.rounds.find((r) => r.no === Number(req.params.no));
+    if (!round) return res.status(404).json({ success: false, message: '해당 회차가 없습니다.' });
+    const pdf = await rentalAgreementPdf(schedule, round, Number(req.query.total ?? round.total));
+    if (!pdf) return res.status(404).json({ success: false, message: '이 회차에는 함께 보내는 계약서가 없습니다.' });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(`단기 임대 계약서_${round.no}회차.pdf`)}`);
+    res.send(pdf);
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

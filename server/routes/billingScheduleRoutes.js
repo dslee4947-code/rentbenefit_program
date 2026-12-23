@@ -26,6 +26,7 @@ import {
   sendNoticeMail,
   bulkUpdateNotices,
   getRoundFile,
+  getRentalAgreementFile,
   getAutoSendQueue,
   approveAutoSend,
   cancelAutoSend,
@@ -83,6 +84,7 @@ router.patch('/rounds/bulk-status', checkWritePermission, bulkUpdateRoundStatus)
 router.post('/notices/bulk', checkWritePermission, bulkUpdateNotices);
 router.post('/generate/:contractId', checkWritePermission, generateSchedule);
 router.get('/:id/rounds/:no/file', getRoundFile);
+router.get('/:id/rounds/:no/rental-agreement', getRentalAgreementFile);
 router.post('/:id/rounds/:no/auto-send', checkWritePermission, upload.single('file'), approveAutoSend);
 router.delete('/:id/rounds/:no/auto-send', checkWritePermission, cancelAutoSend);
 router.get('/:id/rounds/:no/auto-send/file', getAutoSendFile);

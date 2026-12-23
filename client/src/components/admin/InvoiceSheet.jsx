@@ -321,7 +321,10 @@ export default function InvoiceSheet({ innerRef, item, round, vehicles, total })
           </tr>
         </thead>
         <tbody>
-          {(vehicles || []).map((v, i) => {
+          {/* 회차별로 다른 차를 타는 계약(에이치와이파트너즈)은 계약 차 대신 이 회차의 차·렌트료·대여기간을 적는다 */}
+          {(round?.rentalCar?.plateNo
+            ? [{ _id: 'rental', plateNo: round.rentalCar.plateNo, monthlyFee: round.monthlyRent, deliveryDate: round.rentalCar.from, endDate: round.rentalCar.to }]
+            : (vehicles || [])).map((v, i) => {
             const fee = Number(v.monthlyFee) || 0;
             return (
               <tr key={v._id}>

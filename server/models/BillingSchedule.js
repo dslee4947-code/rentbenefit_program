@@ -18,6 +18,16 @@ const BillingRoundSchema = new Schema({
 
   monthlyRent: { type: Number, default: 0 }, // 그 회차의 월 렌트료 합계
 
+  // 이 회차에 실제로 타는 차(회차별 계획 rentalPlan에서 온다). 청구서 차량 표에 계약 차 대신 이 차가 찍히고,
+  // agreement면 청구서 뒤에 이 차의 단기 임대 계약서가 붙는다. from·to는 대여기간 'YYYY-MM-DD'.
+  rentalCar: {
+    plateNo: String,
+    carModel: String,
+    from: String,
+    to: String,
+    agreement: Boolean
+  },
+
   // 그 회차에만 붙는 금액들. 매달 있는 게 아니라 있을 때만 넣는다.
   prevUnpaid: { type: Number, default: 0 }, // 전월 미결제 (직전 회차에서 자동 이월)
   prevOverpaid: { type: Number, default: 0 }, // 전월 초과 입금
@@ -284,6 +294,23 @@ const BillingScheduleSchema = new Schema({
     note: String
   },
   monthlyRent: { type: Number, default: 0 }, // 계약에 묶인 차량들의 월 렌트료 합계
+
+  /**
+   * 회차별 계획(대표님 2026-12-23, 에이치와이파트너즈). 계약서 금액과 다르게 구간마다 렌트료·차가 정해진 계약.
+   * 회차표를 다시 만들어도 이 계획대로 채운다(없으면 계약 차량의 월 렌트료). monthlyRent 0인 구간은 쉬는 달이다.
+   * agreement: 이 구간 청구서에 단기 임대 계약서(rentalAgreementTemplate)를 붙인다.
+   */
+  rentalPlan: [{
+    fromNo: Number,
+    toNo: Number,
+    monthlyRent: Number,
+    plateNo: String,
+    carModel: String,
+    agreement: Boolean,
+    note: String,
+    _id: false
+  }],
+  rentalAgreementTemplate: { type: Schema.Types.ObjectId, ref: 'RentalAgreementTemplate' },
   dailyRent: { type: Number, default: 0 }, // 1일 렌트료 (첫 달/마지막 달 일할 계산용)
 
   // 결제일 설정. '5' '10' '15' '25' 또는 '말일'.

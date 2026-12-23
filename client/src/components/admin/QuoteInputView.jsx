@@ -394,6 +394,32 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
     });
   };
 
+  // 견적 화면에서 고를 수 있는 연간 주행거리. 5만km는 2026-12-23 대표님 요청으로 추가
+  const MILEAGE_CHOICES = [10000, 15000, 20000, 25000, 30000, 40000, 50000];
+
+  /**
+   * 연간 주행거리를 바꾼다. 정비비는 항목별 주기(km)로 횟수를 세어 다시 계산되므로 거리가 늘면 같이 오른다.
+   * 예전 방식 정비 내역(기간 전체 금액만 있고 주기가 없는 줄)은 거리를 바꿔도 금액이 그대로라,
+   * 이때는 차종 등급 단가표로 정비 내역을 새로 채워 주행거리에 맞게 오르게 한다.
+   */
+  const changeOptionMileage = (opt, mileage) => {
+    if (!opt) return;
+    const fields = { mileage };
+    const items = opt.maintenanceItems || activeVehicle.maintenanceItems;
+    const perCycle = (items || []).some((it) => it.unitPrice !== undefined && it.unitPrice !== null && it.basis);
+    if (!perCycle) {
+      const gradeKey = activeVehicle.vehicleGrade || detectVehicleGrade(activeVehicle);
+      const grade = gradeKey && maintenanceRates.grades?.[gradeKey];
+      if (grade) {
+        fields.maintenanceItems = buildMaintenanceItemsFromRates(maintenanceRates, gradeKey);
+        fields.tireUnitCost = opt.tireType === "premium" ? grade.tire.premium : grade.tire.standard;
+        fields.tireAlignmentCost = Number(grade.tire.alignment) || 0;
+        if (!activeVehicle.vehicleGrade) updateActiveVehicle({ vehicleGrade: gradeKey });
+      }
+    }
+    updateActiveVehicleOption(opt.id, fields);
+  };
+
   // 새 견적에서 차종을 적으면 등급을 알아서 고르고 단가표를 채운다.
   // 불러온 견적(quoteId 있음)과 이미 정비 내역을 손본 견적은 건드리지 않는다. 지난 견적 숫자가 바뀌면 안 된다.
   useEffect(() => {
@@ -3100,19 +3126,11 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
               <select
                 value={selectedOpt?.mileage || 20000}
                 onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (selectedOpt) {
-                    updateActiveVehicleOption(selectedOpt.id, { mileage: val });
-                  }
+                  changeOptionMileage(selectedOpt, Number(e.target.value));
                 }}
                 style={{ width: '100%', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '6px', fontSize: '0.85rem', background: '#fff', color: '#333', fontWeight: '600' }}
               >
-                <option value={10000}>10,000 km</option>
-                <option value={15000}>15,000 km</option>
-                <option value={20000}>20,000 km</option>
-                <option value={25000}>25,000 km</option>
-                <option value={30000}>30,000 km</option>
-                <option value={40000}>40,000 km</option>
+                {MILEAGE_CHOICES.map((km) => <option key={km} value={km}>{km.toLocaleString()} km</option>)}
               </select>
             </div>
             <div>
@@ -3353,17 +3371,11 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                       <select 
                         value={opt.mileage || 20000} 
                         onChange={(e) => {
-                          const val = Number(e.target.value);
-                          updateActiveVehicleOption(opt.id, { mileage: val });
+                          changeOptionMileage(opt, Number(e.target.value));
                         }}
                         style={{ width: '100%', padding: '0.2rem', border: '1px solid #ccc', borderRadius: '4px', background: '#fff', color: '#333' }} 
                       >
-                        <option value={10000}>10,000 km</option>
-                        <option value={15000}>15,000 km</option>
-                        <option value={20000}>20,000 km</option>
-                        <option value={25000}>25,000 km</option>
-                        <option value={30000}>30,000 km</option>
-                        <option value={40000}>40,000 km</option>
+                        {MILEAGE_CHOICES.map((km) => <option key={km} value={km}>{km.toLocaleString()} km</option>)}
                       </select>
                     </div>
                     <div>

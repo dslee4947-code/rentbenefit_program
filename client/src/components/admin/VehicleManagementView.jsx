@@ -921,12 +921,16 @@ function VehicleManagementView({ showToast, currentUser }) {
   // 정렬을 고르지 않았을 때는 기본 순서(상태 -> 최근 출고순)로 보여 준다.
   const noDriverCount = useMemo(() => vehicles.filter(lacksDriver).length, [vehicles]);
   const maintCount = useMemo(() => vehicles.filter(hasMaintenance).length, [vehicles]);
+  // 판 차(거래완료)는 원장과 이력을 남기려고 차량 DB에 두지만 평소에는 손댈 일이 없다(DB 정리 3단계, 2026-12-23).
+  // 상태를 고르지 않고 검색어도 없을 때는 숨기고, 상태에서 '거래완료'를 고르거나 검색하면 보인다.
+  const hideSold = statusFilter === 'all' && !debouncedSearch.trim();
   const orderedVehicles = useMemo(
     () => vehicles
+      .filter((v) => !hideSold || v.status !== '거래완료')
       .filter((v) => !noDriverOnly || lacksDriver(v))
       .filter((v) => maintFilter === 'all' || hasMaintenance(v) === (maintFilter === 'in'))
       .sort(byDefaultOrder),
-    [vehicles, noDriverOnly, maintFilter]
+    [vehicles, noDriverOnly, maintFilter, hideSold]
   );
   const sort = useTableSort(orderedVehicles, VEHICLE_COLUMNS);
   const sortedVehicles = sort.rows;
@@ -1020,7 +1024,12 @@ function VehicleManagementView({ showToast, currentUser }) {
       {/* 통계 카드 */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '1rem' }}>
         {statCards.map(card => (
-          <div key={card.key} style={{ background: '#fff', padding: '1.2rem', borderRadius: '10px', border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-premium)' }}>
+          <div
+            key={card.key}
+            onClick={() => setStatusFilter(card.key === 'total' ? 'all' : card.key)}
+            title={card.key === '거래완료' ? '판 차는 평소 목록에서 숨깁니다. 눌러서 보기' : '눌러서 이 상태만 보기'}
+            style={{ background: '#fff', padding: '1.2rem', borderRadius: '10px', border: `1px solid ${statusFilter === card.key ? card.color : 'var(--border-color)'}`, boxShadow: 'var(--shadow-premium)', cursor: 'pointer' }}
+          >
             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: '600' }}>{card.label}</div>
             <div style={{ fontSize: '1.6rem', fontWeight: '800', color: card.color, marginTop: '0.3rem' }}>{card.value}</div>
           </div>

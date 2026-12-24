@@ -21,11 +21,16 @@ const VehicleSchema = new Schema({
 
   // 2. 실물 등록 정보 (실제 차량이 배정된 뒤 입력)
   year: String,
-  vin: String,
+  // 차대번호는 공백을 빼고 대문자로 저장한다. 아래 겹침 방지 색인이 'KNA 123'과 'kna123'을 같은 차로 보게 하려면
+  // 저장 값이 한 모양이어야 한다(DB 정리 4단계, 2026-12-24). 빈 값('')은 지운 것으로 그대로 둔다(색인이 빈 값은 보지 않는다).
+  vin: { type: String, set: (v) => (v == null ? v : String(v).replace(/\s+/g, '').toUpperCase()) },
   plateNo: String,
   // 차량번호가 바뀐 이력(사고로 번호판 분실·재발급 등). 차는 차대번호(vin)와 이 기록(_id)으로 이어지고,
   // 원장(VehicleLedger.vehicle)·계약도 _id로 붙어 있어 번호가 바뀌어도 끊기지 않는다.
   plateHistory: [{ plateNo: String, changedAt: Date, by: String, _id: false }],
+  // 같은 차로 합친 사본 기록(2026-12 DB 정리 2단계). 엑셀 이관 때 지난 계약마다 차가 새로 생겼다.
+  // 사본에 적힌 지난 계약 조건을 잃지 않게 원래 문서를 통째로 남긴다. 3단계에서 지난 계약으로 옮긴다.
+  mergedRecords: [{ _id: false, originalId: Schema.Types.ObjectId, code: String, status: String, mergedAt: Date, snapshot: Schema.Types.Mixed }],
   registrationDate: Date,
   // 사이버검사소에서 조회한 정기검사 유효기간(YYYY-MM-DD). 있으면 다음 검사일을 등록일로 계산하지 않고 만료일로 잡는다.
   // utils/cybertsInspection.js가 매일 새벽 맞춘다.
@@ -235,6 +240,10 @@ VehicleSchema.index({
 });
 VehicleSchema.index({ contract: 1 });
 VehicleSchema.index({ status: 1 });
+// 실제 차 한 대에 기록 하나. 차대번호가 같은 차는 DB가 두 번 받지 않는다(DB 정리 4단계, 대표님 2026-12-24 "바로 진행").
+// 화면·엑셀 등록은 그 전에 assertNewVehicles(utils/vehicleIdentity.js)가 409로 막고, 이 색인은 두 요청이 동시에 들어올 때를 막는다.
+// 차대번호를 아직 모르는 차(빈 값)는 여러 대여도 된다.
+VehicleSchema.index({ vin: 1 }, { unique: true, partialFilterExpression: { vin: { $type: 'string', $gt: '' } } });
 
 const Vehicle = mongoose.model('Vehicle', VehicleSchema);
 

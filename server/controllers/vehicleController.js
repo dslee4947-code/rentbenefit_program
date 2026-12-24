@@ -1,5 +1,6 @@
 import XLSX from 'xlsx';
 import Vehicle from '../models/Vehicle.js';
+import { assertNewVehicles, asDuplicateVinError } from '../utils/vehicleIdentity.js';
 import Company from '../models/Company.js';
 import Contract from '../models/Contract.js';
 import { buildScheduleForContract } from './billingScheduleController.js';
@@ -314,11 +315,11 @@ const applyCompanyLinkToBody = async (body) => {
 // @access  Public
 export const createVehicle = async (req, res) => {
   try {
-    if (req.body.plateNo && req.body.plateNo.trim()) {
-      const existing = await Vehicle.findOne({ plateNo: req.body.plateNo.trim() });
-      if (existing) {
-        return res.status(400).json({ success: false, message: '이미 등록된 차량번호입니다.' });
-      }
+    // 차대번호·차량번호가 같은 차가 이미 있으면 새로 만들지 않는다 (utils/vehicleIdentity.js)
+    try {
+      await assertNewVehicles(Vehicle, [req.body]);
+    } catch (err) {
+      return res.status(err.status || 400).json({ success: false, message: err.message, vehicle: err.vehicle });
     }
 
     if (!req.body.code) {
@@ -342,6 +343,8 @@ export const createVehicle = async (req, res) => {
     });
     res.status(201).json({ success: true, vehicle: withProfit || newVehicle, message: '차량이 성공적으로 등록되었습니다.' });
   } catch (error) {
+    const dup = asDuplicateVinError(error);
+    if (dup !== error) return res.status(409).json({ success: false, message: dup.message });
     console.error('Error creating vehicle:', error);
     res.status(500).json({ success: false, message: '차량 등록 중 오류 발생', error: error.message });
   }
@@ -371,10 +374,17 @@ export const updateVehicle = async (req, res) => {
       }
     }
 
-    if (req.body.plateNo && req.body.plateNo !== vehicle.plateNo) {
-      const duplicate = await Vehicle.findOne({ plateNo: req.body.plateNo, _id: { $ne: req.params.id } });
-      if (duplicate) {
-        return res.status(400).json({ success: false, message: '이미 다른 차량에 사용 중인 차량번호입니다.' });
+    // 번호나 차대번호를 바꿔서 다른 차와 같아지면 막는다
+    const plateEdited = req.body.plateNo !== undefined && req.body.plateNo !== vehicle.plateNo;
+    const vinEdited = req.body.vin !== undefined && req.body.vin !== vehicle.vin;
+    if (plateEdited || vinEdited) {
+      try {
+        await assertNewVehicles(Vehicle, [{
+          plateNo: plateEdited ? req.body.plateNo : '',
+          vin: vinEdited ? req.body.vin : ''
+        }], vehicle._id);
+      } catch (err) {
+        return res.status(err.status || 400).json({ success: false, message: err.message, vehicle: err.vehicle });
       }
     }
 
@@ -502,6 +512,8 @@ export const updateVehicle = async (req, res) => {
       message: `차량 정보가 업데이트되었습니다.${billingMessage}${ledgerLink?.action === 'adopted' ? ` (엑셀 원장 ${ledgerLink.ledgerNo}을(를) 이 차에 연결했습니다)` : ''}`
     });
   } catch (error) {
+    const dup = asDuplicateVinError(error);
+    if (dup !== error) return res.status(409).json({ success: false, message: dup.message });
     console.error('Error updating vehicle:', error);
     res.status(500).json({ success: false, message: '차량 정보 수정 실패', error: error.message });
   }
@@ -1039,6 +1051,8 @@ export const importVehicles = async (req, res) => {
       let vehicle;
       try {
         // 엑셀에 코드가 적혀 있으면 그대로 쓴다. 회사에서 쓰던 코드라 바꾸면 다른 장부와 대조가 안 된다.
+        // 이미 있는 차(차대번호·차량번호가 같은 차)는 엑셀로 다시 만들지 않는다
+        await assertNewVehicles(Vehicle, [payload]);
         payload.code = String(payload.code || '').trim() || await generateVehicleCode(payload.carModel, '');
         vehicle = await Vehicle.create(payload);
         created.push(vehicle);

@@ -467,6 +467,16 @@ export const getLedgerById = async (req, res) => {
  */
 export const createLedgerDoc = async ({ vehicleId, contractId, header = {}, terms = {}, note, sync = true }) => {
   const vehicle = vehicleId ? await Vehicle.findById(vehicleId).lean() : null;
+  // 원장은 차 1대에 1권이다. 두 권이 되면 돈이 갈라져 차 손익이 틀어진다. 연장·재렌트는 같은 원장에 구간을 붙인다.
+  if (vehicle) {
+    const existing = await VehicleLedger.findOne({ vehicle: vehicle._id }).select('ledgerNo').lean();
+    if (existing) {
+      const err = new Error(`${vehicle.code || vehicle.plateNo || '이 차'}에는 이미 원장(${existing.ledgerNo})이 있습니다. 차 1대에 원장은 1권입니다.`);
+      err.status = 409;
+      err.ledgerId = existing._id;
+      throw err;
+    }
+  }
   const contractId2 = contractId || vehicle?.contract || null;
   const contract = contractId2 ? await Contract.findById(contractId2).lean() : null;
 
@@ -529,7 +539,7 @@ export const createLedger = async (req, res) => {
     });
     res.status(201).json(withSummary(ledger));
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(error.status || 500).json({ message: error.message, ledgerId: error.ledgerId });
   }
 };
 

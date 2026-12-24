@@ -165,6 +165,10 @@ export const updateCustomer = async (req, res) => {
     const customer = await Customer.findById(req.params.id);
 
     if (customer) {
+      // 아웃룩에서 온 고객의 이름을 여기서 고치면, 다음 동기화가 아웃룩 값으로 되돌리지 않게 잠근다
+      const renamed = (req.body.name && req.body.name !== customer.name)
+        || (req.body.contactName !== undefined && req.body.contactName !== customer.contactName);
+      if (renamed && customer.outlookId) customer.nameLocked = true;
       customer.name = req.body.name || customer.name;
       customer.bizNo = req.body.bizNo || customer.bizNo;
       customer.ceoName = req.body.ceoName !== undefined ? req.body.ceoName : customer.ceoName;

@@ -134,6 +134,9 @@ export const syncOutlookContacts = async () => {
     }
     let newCustomerSeq = maxSeq + 1;
 
+    // 프로그램에서 이름을 직접 고친 고객은 이름을 덮어쓰지 않는다
+    const lockedIds = new Set(await Customer.distinct('outlookId', { nameLocked: true, outlookId: { $nin: [null, ''] } }));
+
     const chunkSize = 1000;
     let totalAdded = 0;
     let totalUpdated = 0;
@@ -150,8 +153,11 @@ export const syncOutlookContacts = async () => {
         const jobTitle = item.jobTitle || '';
         const displayName = item.displayName || `${surname}${givenName}`.trim() || companyName || '이름 없음';
         
-        const name = companyName || displayName;
+        // 이름은 아웃룩 '표시 이름'(성+이름)이다. 회사(P) 칸은 실무에서 차량 정보를 적는 칸이라
+        // 이름으로 쓰면 고객 이름이 'IT 11거4180 E30…' 같은 글이 된다(2026-12-16 확인, 6,913명).
+        const name = displayName;
         const contactName = displayName;
+        const nameLocked = lockedIds.has(outlookId);
         
         const hasEmail = Boolean(item.emailAddresses && item.emailAddresses[0] && item.emailAddresses[0].address);
         const email = hasEmail ? item.emailAddresses[0].address : '';
@@ -173,18 +179,16 @@ export const syncOutlookContacts = async () => {
         const customerId = `CUST${String(newCustomerSeq + i + index).padStart(6, '0')}`;
         const outlookCategory = item._category || '기본 연락처';
 
-        // Filter condition: If email exists, match by (outlookId OR email). Otherwise match ONLY by outlookId.
-        const filter = hasEmail 
-          ? { $or: [{ outlookId: outlookId }, { email: email }] }
-          : { outlookId: outlookId };
+        // 아웃룩 연락처 ID로만 찾는다. 예전에는 이메일이 같아도 같은 사람으로 봐서,
+        // 가족·비서가 이메일을 같이 쓰면 다른 사람 기록이나 직접 등록한 고객을 덮어썼다.
+        const filter = { outlookId: outlookId };
 
         return {
           updateOne: {
             filter,
             update: {
               $set: {
-                name,
-                contactName,
+                ...(nameLocked ? {} : { name, contactName }),
                 contactPhone,
                 address: addressStr,
                 outlookId,

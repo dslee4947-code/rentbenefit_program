@@ -23,6 +23,8 @@ const CustomerSchema = new Schema({
   source: { type: String, default: 'manual' }, // 생성 출처: manual, outlook 등
   outlookId: { type: String }, // MS Outlook 연락처 ID
   outlookCategory: { type: String }, // MS Outlook 폴더 분류 (예: B1, B1 > 보험 등)
+  // 프로그램에서 이름을 직접 고친 고객. 아웃룩 동기화가 이름(name·contactName)을 다시 덮어쓰지 않는다.
+  nameLocked: { type: Boolean, default: false },
   
   // Outlook Detailed Fields (메모 제외)
   surname: String, // 성

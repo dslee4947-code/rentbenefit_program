@@ -16,6 +16,7 @@ import { computeSupplyPrice } from '../utils/vehiclePricing.js';
 import { logActivity, ACTIONS } from '../utils/activityLog.js';
 import { ensureContractDocument, refreshContractDocumentFor } from '../utils/contractDocumentValues.js';
 import ContractDocument from '../models/ContractDocument.js';
+import { assertNewVehicles, asDuplicateVinError } from '../utils/vehicleIdentity.js';
 
 // 견적에서 넘어온 계약이면 전자계약서를 바로 만들어 둔다(견적 내용으로 빈칸이 채워진다).
 // 계약서 양식이 아직 없거나 만들다 실패해도 계약 저장은 그대로 끝나야 하므로 오류는 로그만 남긴다.
@@ -326,6 +327,10 @@ const createContractVehicles = async (body, pricing) => {
     ? body.vehicleInfos
     : (body.vehicleInfo ? [body.vehicleInfo] : []);
 
+  // 차대번호·차량번호가 같은 차가 이미 있으면 새로 만들지 않는다. 그 차는 재렌트로 계약을 붙여야 한다.
+  // 한 대라도 걸리면 아무것도 만들지 않고 멈춘다(만들다 만 차가 남지 않게).
+  await assertNewVehicles(Vehicle, list.filter((info) => info?.model));
+
   const bank = await resolveContractBank(body);
   const created = [];
 
@@ -530,7 +535,12 @@ export const createContract = async (req, res) => {
     const contractDocument = await ContractDocument.findOne({ contract: savedContract._id, extensionPending: { $ne: true } }).select('_id').lean();
 
     res.status(201).json({ ...populatedContract, contractDocumentId: contractDocument?._id || null });
-  } catch (error) {
+  } catch (err) {
+    const error = asDuplicateVinError(err);
+    // 같은 차가 이미 있을 때(409)는 그 차를 함께 알려 준다. 한 번에 같은 차를 두 번 넣었을 때는 400.
+    if (error.code === 'DUPLICATE_VEHICLE' || error.status === 400) {
+      return res.status(error.status).json({ message: error.message, vehicle: error.vehicle });
+    }
     res.status(500).json({ message: error.message });
   }
 };
@@ -773,6 +783,8 @@ export const updateContract = async (req, res) => {
           delete mappedVehicleInfo[key];
         }
       });
+      // 번호나 차대번호를 고쳐서 다른 차와 같아지면 막는다
+      await assertNewVehicles(Vehicle, [{ vin: mappedVehicleInfo.vin, plateNo: mappedVehicleInfo.plateNo }], contract.vehicle);
       await Vehicle.findByIdAndUpdate(contract.vehicle, mappedVehicleInfo);
     } else if (!contract.vehicle && req.body.vehicleInfo) {
       // 아직 임시저장 상태 - 차량이 없으니 폼 입력값을 pending 필드에만 담아 둔다
@@ -800,7 +812,12 @@ export const updateContract = async (req, res) => {
       .populate('vehicles')
       .populate('companyId', 'name bizNo bizType');
     res.json(populated);
-  } catch (error) {
+  } catch (err) {
+    const error = asDuplicateVinError(err);
+    // 같은 차가 이미 있을 때(409)는 그 차를 함께 알려 준다. 한 번에 같은 차를 두 번 넣었을 때는 400.
+    if (error.code === 'DUPLICATE_VEHICLE' || error.status === 400) {
+      return res.status(error.status).json({ message: error.message, vehicle: error.vehicle });
+    }
     res.status(500).json({ message: error.message });
   }
 };

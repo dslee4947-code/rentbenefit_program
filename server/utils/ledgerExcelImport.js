@@ -391,6 +391,21 @@ export const importLedgersFromExcel = async (files, { dryRun = false, beforeWrit
     renamed.push({ id: candidates[0]._id, from: candidates[0].ledgerNo, to: s.ledgerNo });
     known.add(s.ledgerNo);
   }
+  // 번호판이 아직 없는 새 차는 위 방법으로 못 찾는다. 시트 이름을 차량 코드로 바꾸면(셀토스 -> Seltos-003, 2026-12-24)
+  // 그 차에 붙은 원장의 이름을 바꿔 이어 쓴다. 그 원장의 옛 이름이 엑셀에 더는 없을 때만.
+  const codeSheets = sheets.filter((s) => !s.common && !known.has(s.ledgerNo));
+  if (codeSheets.length) {
+    const coded = await Vehicle.find({ code: { $in: codeSheets.map((s) => s.ledgerNo) } }).select('code').lean();
+    for (const s of codeSheets) {
+      const vehicle = coded.find((v) => v.code === s.ledgerNo);
+      if (!vehicle) continue;
+      const mine = existingAll.filter((l) => String(l.vehicle || '') === String(vehicle._id)
+        && !sheetNos.has(l.ledgerNo) && !renamed.some((r) => String(r.id) === String(l._id)));
+      if (mine.length !== 1) continue;
+      renamed.push({ id: mine[0]._id, from: mine[0].ledgerNo, to: s.ledgerNo });
+      known.add(s.ledgerNo);
+    }
+  }
 
   for (const r of renamed) {
     if (!dryRun) await VehicleLedger.updateOne({ _id: r.id }, { $set: { ledgerNo: r.to } });

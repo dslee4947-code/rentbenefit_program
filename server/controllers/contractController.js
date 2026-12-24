@@ -1,3 +1,4 @@
+import { driverRangeOf, accidentRepairOf } from '../utils/insuranceFacts.js';
 import Contract from '../models/Contract.js';
 import Vehicle from '../models/Vehicle.js';
 import Customer from '../models/Customer.js';
@@ -56,6 +57,12 @@ const resolveContractBank = async (body) => {
   };
 };
 
+// 자기부담금 입력값('30만원' 또는 숫자)을 원 단위 숫자로
+const deductibleOf = (raw, fallback) => {
+  if (!raw) return fallback;
+  return typeof raw === 'number' ? raw : (parseInt(String(raw).replace(/[^0-9]/g, '')) * 10000 || 300000);
+};
+
 // 견적/폼에서 넘어온 vehicleInfo + pricing으로 Vehicle 문서에 넣을 필드를 구성한다.
 // status는 호출하는 쪽(신규 등록/임시저장 확정)에서 정한다 - 계약이 처음 만들어질 때는 항상 '계약중'.
 const buildVehicleFields = (vehicleInfo, pricing, status, bank, terms) => ({
@@ -105,12 +112,10 @@ const buildVehicleFields = (vehicleInfo, pricing, status, bank, terms) => ({
     propertyLimit: vehicleInfo.insurance?.propertyLimit || '1억원',
     personalInjury: vehicleInfo.insurance?.personalInjury || '1억원',
     uninsuredInjury: vehicleInfo.insurance?.uninsuredInjury || '2억원',
-    deductible: vehicleInfo.insurance?.deductible ? (
-      typeof vehicleInfo.insurance.deductible === 'number'
-        ? vehicleInfo.insurance.deductible
-        : (parseInt(String(vehicleInfo.insurance.deductible).replace(/[^0-9]/g, '')) * 10000 || 300000)
-    ) : 300000,
-    emergencyService: vehicleInfo.maintenance?.emergencyService || vehicleInfo.insurance?.emergencyCall || '5회/년'
+    deductible: deductibleOf(vehicleInfo.insurance?.deductible, 300000),
+    emergencyService: vehicleInfo.maintenance?.emergencyService || vehicleInfo.insurance?.emergencyCall || '5회/년',
+    driverRange: driverRangeOf(vehicleInfo.insurance),
+    accidentRepair: accidentRepairOf(vehicleInfo.insurance, deductibleOf(vehicleInfo.insurance?.deductible, 300000))
   },
 
   // 정비는 일반정비 하나로 정해진다. 순회정비·소모품교환은 normalizeMaintenance가 맞춰 준다.
@@ -759,12 +764,10 @@ export const updateContract = async (req, res) => {
           propertyLimit: vInfo.insurance.propertyLimit,
           personalInjury: vInfo.insurance.personalInjury,
           uninsuredInjury: vInfo.insurance.uninsuredInjury,
-          deductible: vInfo.insurance.deductible ? (
-            typeof vInfo.insurance.deductible === 'number'
-              ? vInfo.insurance.deductible
-              : (parseInt(String(vInfo.insurance.deductible).replace(/[^0-9]/g, '')) * 10000 || 300000)
-          ) : undefined,
-          emergencyService: vInfo.maintenance?.emergencyService || vInfo.insurance.emergencyCall
+          deductible: deductibleOf(vInfo.insurance.deductible, undefined),
+          emergencyService: vInfo.maintenance?.emergencyService || vInfo.insurance.emergencyCall,
+          driverRange: driverRangeOf(vInfo.insurance),
+          accidentRepair: accidentRepairOf(vInfo.insurance, deductibleOf(vInfo.insurance.deductible, undefined))
         } : undefined,
 
         maintenance: vInfo.maintenance ? {

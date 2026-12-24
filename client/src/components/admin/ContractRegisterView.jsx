@@ -25,6 +25,9 @@ const todayDateStr = () => {
 // 인수가 칸에 금액 대신 고를 수 있는 글
 const TAKEOVER_NOTES = ['신차 전 대차', '만기시 반납'];
 
+// 보험 운전자 범위(운영 엑셀 '보험종류'). 계약사실 증명원에 찍힌다
+const DRIVER_RANGE_OPTIONS = ['임직원', '누구나', '가족한정', '가족한정/누구나'].map((v) => ({ value: v, label: v }));
+
 const EMPTY_VEHICLE = {
   model: '',
   options: '',
@@ -227,9 +230,10 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
     personalInjury: '자상 1억/부상 1500만',
     uninsuredInjury: '2억원/ 1인당',
     deductible: '30만원',
-    type: '임직원',
+    // 계약사실 증명원의 '운전자 범위'·'사고수리'. 차량 DB insurance.driverRange · accidentRepair로 저장된다
+    driverRange: '임직원',
     emergencyCall: '5회/년',
-    accidentRepair: '',
+    accidentRepair: '가입',
     generalMaintenance: ''
   });
 
@@ -299,25 +303,28 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
   const [gifts, setGifts] = useState([{ name: '', price: '' }]);
 
   // Preset handlers for Insurance and Maintenance (called on direct user change)
+  // 프리셋은 보장 한도만 바꾼다. 운전자 범위·사고수리처럼 프리셋과 상관없는 칸은 그대로 둔다
   const applyInsurancePreset = (preset) => {
     if (preset === '보험1') {
-      setInsurance({
+      setInsurance((p) => ({
+        ...p,
         liabilityLimit: '무제한',
         propertyLimit: '2억원',
         personalInjury: '자상 1억/부상 1500만',
         deductible: '30만원',
         uninsuredInjury: '2억원/ 1인당',
         emergencyCall: '5회/년'
-      });
+      }));
     } else if (preset === '보험2') {
-      setInsurance({
+      setInsurance((p) => ({
+        ...p,
         liabilityLimit: '무제한',
         propertyLimit: '5억원',
         personalInjury: '자상 2억/부상 3000만',
         deductible: '50만원',
         uninsuredInjury: '2억원/ 1인당',
         emergencyCall: '5회/년'
-      });
+      }));
     }
   };
 
@@ -685,7 +692,10 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
       personalInjury: veh.insurance?.personalInjury || '자상 1억/부상 1500만',
       deductible: veh.insurance?.deductible ? (veh.insurance.deductible >= 500000 ? '50만원' : '30만원') : '30만원',
       uninsuredInjury: veh.insurance?.uninsuredInjury || '2억원/ 1인당',
-      emergencyCall: emergencyOf(veh.insurance?.emergencyService)
+      emergencyCall: emergencyOf(veh.insurance?.emergencyService),
+      // 비어 있는 예전 차는 새 계약 기본값과 같은 규칙으로 채운다(사고수리: 자기부담금이 있으면 가입)
+      driverRange: veh.insurance?.driverRange || '임직원',
+      accidentRepair: veh.insurance?.accidentRepair || (Number(veh.insurance?.deductible) > 0 ? '가입' : '미가입')
     });
 
     // 1-6. 정비 - maintenance.enabled로 프리셋을 판정하고, 저장된 세부값이 있으면 그대로 되살린다.
@@ -2600,6 +2610,11 @@ function ContractRegisterView({ prefilledQuoteData, setPrefilledQuoteData, prefi
                   {renderInput('자기부담금', 'text', insurance.deductible, (val) => setInsurance((p) => ({ ...p, deductible: val })))}
                   {renderInput('무보험차상해', 'text', insurance.uninsuredInjury, (val) => setInsurance((p) => ({ ...p, uninsuredInjury: val })))}
                   {renderInput('긴급출동', 'text', insurance.emergencyCall, (val) => { setInsurance((p) => ({ ...p, emergencyCall: val })); setMaintenance((p) => ({ ...p, emergencyService: val })); })}
+                  {/* 계약사실 증명원에 그대로 찍힌다 */}
+                  {renderSelect('운전자 범위', insurance.driverRange, (val) => setInsurance((p) => ({ ...p, driverRange: val })),
+                    DRIVER_RANGE_OPTIONS.concat(DRIVER_RANGE_OPTIONS.some((o) => o.value === insurance.driverRange) ? [] : [{ value: insurance.driverRange, label: insurance.driverRange }]))}
+                  {renderSelect('사고수리', insurance.accidentRepair, (val) => setInsurance((p) => ({ ...p, accidentRepair: val })),
+                    [{ value: '가입', label: '가입' }, { value: '미가입', label: '미가입' }])}
                 </div>
               </div>
 

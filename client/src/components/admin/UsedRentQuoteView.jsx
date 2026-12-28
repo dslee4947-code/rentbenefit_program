@@ -46,11 +46,13 @@ const emptyCar = () => ({
 const USED_KINDS = {
   중고렌트: {
     title: '중고렌트 견적서', docType: '중고렌트견적서', saved: '중고렌트 견적',
+    compareTitle: '중고렌트 조건비교표', compareDocType: '중고렌트비교견적서',
     priceLabel: '중고차 가격 (평가액)', startLabel: '계약 시작일', sheetPriceHead: '차량가격',
     placeholder: '차량번호 · 차종 · 차대번호 (재고·반납 차)'
   },
   계약연장: {
     title: '계약 연장 견적서', docType: '연장견적서', saved: '계약 연장 견적',
+    compareTitle: '계약 연장 조건비교표', compareDocType: '연장비교견적서',
     priceLabel: '현재 인수가 (연장 차량가격)', startLabel: '연장 시작일 (기존 계약 만기일)', sheetPriceHead: '현재 인수가',
     placeholder: '차량번호 · 계약사 · 계약번호 (지금 장기렌트 중인 차)'
   }
@@ -77,8 +79,11 @@ const extensionEndOf = (start, months) => {
 };
 const newOption = (termMonths = 12, deposit = '') => ({
   termMonths, mileage: 20000, deposit, advancePayment: 0, takeoverPrice: '', takeoverText: '', discountRate: 0, consignmentFee: 0,
-  maintenance: false, calcMode: 'auto', monthlyFee: '', targetProfit: 0, include: true
+  maintenance: false, calcMode: 'auto', monthlyFee: '', targetProfit: 0, include: true, specialNote: ''
 });
+// 비교 견적서의 특이사항·비고 입력값(대표님 2026-12-28 "신차처럼 비교 견적서, 비고에도 작성")
+// noteMode: 특이사항 줄을 안별로 / 한 칸으로. remarkMode: 오른쪽 비고 열을 항목별로 / 한 칸으로
+const defaultCompare = () => ({ noteMode: 'option', mergedNote: '', remarkMode: 'row', remarkMerged: '', remarks: {} });
 
 // 화면 입력(%)을 계산식 값(소수)으로
 const carForCalc = (car, s) => ({
@@ -120,6 +125,10 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
   const [settings, setSettings] = useState(defaultSettings);
   const [options, setOptions] = useState(() => [newOption(12)]);
   const [remark, setRemark] = useState('');
+  // 고객에게 내는 문서 양식: 'quote' 견적서 · 'compare' 비교 견적서(조건비교표)
+  const [sheetType, setSheetType] = useState('quote');
+  const [compare, setCompare] = useState(defaultCompare);
+  const isCompare = sheetType === 'compare';
   const [createdBy, setCreatedBy] = useState(currentUser?.name || '이두식');
   const [quoteId, setQuoteId] = useState('');
   const [saving, setSaving] = useState(false);
@@ -149,7 +158,7 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
 
   const setCarField = (patch) => setCar((prev) => ({ ...prev, ...patch }));
   // 새 안은 1안 조건(기간·보증금·약정거리 등)을 그대로 복사해 바꿀 곳만 고치게 한다
-  const addOption = () => setOptions((p) => (p.length >= MAX_OPTIONS ? p : [...p, { ...(p[p.length - 1] || newOption(12)), include: true }]));
+  const addOption = () => setOptions((p) => (p.length >= MAX_OPTIONS ? p : [...p, { ...(p[p.length - 1] || newOption(12)), include: true, specialNote: '' }]));
   const setOpt = (i, patch) => setOptions((prev) => prev.map((o, j) => (j === i ? { ...o, ...patch } : o)));
 
   const ageLimit = vehicleAgeLimit({ registrationDate: car.registrationDate, cc: car.cc }, car.startDate || todayYmd());
@@ -336,7 +345,7 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
 
   const payload = () => ({
     quoteKind: kind,
-    usedRent: { car, settings, options, remark, ...(isExt ? { maturity } : {}) },
+    usedRent: { car, settings, options, remark, sheetType, compare, ...(isExt ? { maturity } : {}) },
     sourceVehicle: car.vehicleId || undefined,
     sourceContract: car.contractId || undefined,
     customerId: car.customerId || undefined,
@@ -394,6 +403,8 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
     // 예전 저장본은 계산 방식(목표 이익 → 렌트료)을 따로 골랐다. 그때 렌트료 칸에 남은 값이 지정값으로 읽히지 않게 비운다
     setOptions(u.options?.length ? u.options.map((o) => (o.calcMode === 'auto' ? { ...o, monthlyFee: '' } : o)) : [newOption(12)]);
     setRemark(u.remark || '');
+    setSheetType(u.sheetType === 'compare' ? 'compare' : 'quote');
+    setCompare({ ...defaultCompare(), ...(u.compare || {}) });
     setMaturity({ ...defaultMaturity(), ...(u.maturity || {}) });
     if (isExt) { loadSchedule(u.car?.contractId || ''); loadChoice(u.car?.contractId || ''); }
     setCreatedBy(q.createdBy || createdBy);
@@ -402,7 +413,8 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
     showToast?.('견적을 불러왔습니다.', 'success');
   };
 
-  const fileTitle = `${K.docType}_${car.partyName || '고객'}_${todayYmd()}`;
+  const docType = isCompare ? K.compareDocType : K.docType;
+  const fileTitle = `${docType}_${car.partyName || '고객'}_${todayYmd()}`;
   const blockedReason = () => {
     if (!sheetRows.length) return '견적서에 넣을 안이 없습니다. 기간·금액을 넣고 차령 한도 안인지 확인해 주세요.';
     return '';
@@ -420,7 +432,7 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
       const blob = await makeFittedPdf(sheetRef.current, { orientation: 'portrait', marginMm: 0, onePage: true });
       const fd = new FormData();
       fd.append('file', blob, 'quote.pdf');
-      fd.append('docType', K.docType);
+      fd.append('docType', docType);
       const res = await fetch(`${API_HOST}/api/quotes/${id}/document`, { method: 'POST', body: fd });
       const data = await res.json();
       if (!data.success) showToast?.(data.message || '견적서 파일을 남기지 못했습니다.', 'warning');
@@ -942,14 +954,30 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
         </div>
       </div>
 
-      {/* 5. 비고와 버튼 */}
+      {/* 5. 문서 양식 · 비고 · 버튼 */}
       <div style={card} className="no-print">
-        <span style={label}>견적서 비고 (왼쪽 아래 '비고' 칸)</span>
-        <textarea value={remark} onChange={(e) => setRemark(e.target.value)} rows={3} style={{ ...input, resize: 'vertical' }}
-          placeholder="예: 보증금 12,360,000원 승계 · 종료 후 인수 시 이전등록비 별도" />
+        {/* 신차 견적처럼 견적서 / 비교 견적서(조건비교표)를 골라 찍는다(대표님 2026-12-28) */}
+        <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.8rem', background: 'var(--bg-main)', padding: '0.3rem', borderRadius: '8px', border: '1px solid var(--border-color)', width: 'fit-content' }}>
+          {[['quote', `📄 ${K.title}`], ['compare', '📋 비교 견적서 (조건비교표)']].map(([t, text]) => (
+            <button key={t} type="button" onClick={() => setSheetType(t)}
+              style={{ padding: '0.45rem 0.9rem', borderRadius: '6px', border: 'none', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer', background: sheetType === t ? 'var(--primary)' : 'transparent', color: sheetType === t ? '#fff' : 'var(--text-muted)' }}>
+              {text}
+            </button>
+          ))}
+        </div>
+        {!isCompare ? (
+          <>
+            <span style={label}>견적서 비고 (왼쪽 아래 '비고' 칸)</span>
+            <textarea value={remark} onChange={(e) => setRemark(e.target.value)} rows={3} style={{ ...input, resize: 'vertical' }}
+              placeholder="예: 보증금 12,360,000원 승계 · 종료 후 인수 시 이전등록비 별도" />
+          </>
+        ) : (
+          <CompareNotesInput rows={sheetRows} compare={compare} setCompare={setCompare} setOpt={(r, patch) => setOpt(options.indexOf(r.opt), patch)}
+            compareRows={compareRowsOf(isExt)} input={input} label={label} />
+        )}
         <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '0.7rem', flexWrap: 'wrap' }}>
           <button type="button" onClick={() => saveQuote()} disabled={saving} style={btn(false)}><Save size={15} /> {saving ? '저장 중…' : quoteId ? '고친 내용 저장' : '견적 저장'}</button>
-          <button type="button" onClick={printSheet} style={btn(true)}><Printer size={15} /> 인쇄하기 / PDF 다운로드</button>
+          <button type="button" onClick={printSheet} style={btn(true)}><Printer size={15} /> {isCompare ? '비교 견적서 인쇄 / PDF' : '인쇄하기 / PDF 다운로드'}</button>
         </div>
       </div>
 
@@ -1019,7 +1047,9 @@ function UsedRentQuoteView({ kind = '중고렌트', showToast, currentUser, onOp
       <div className="print-fit-scroll m-fit-outer" ref={sheetOuterRef} style={{ overflowX: 'auto', ...fit.outer }}>
         <div ref={sheetRef} className={`used-rent-print-area print-fit m-doc${fit.outer ? ' m-fitted' : ''}`}
           style={{ width: `${SHEET_WIDTH_PX}px`, height: `${SHEET_HEIGHT_PX}px`, margin: '0 auto', background: '#fff', padding: `${SHEET_MARGIN_PX}px`, color: '#000', fontFamily: "'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif", fontSize: '12.16px', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', overflow: 'hidden', boxShadow: '0 0 0 1px var(--border-color)', ...fit.inner }}>
-          <UsedRentSheet kind={kind} car={car} rows={sheetRows} remark={remark} createdBy={createdBy} />
+          {isCompare
+            ? <UsedRentCompareSheet kind={kind} car={car} rows={sheetRows} compare={compare} createdBy={createdBy} />
+            : <UsedRentSheet kind={kind} car={car} rows={sheetRows} remark={remark} createdBy={createdBy} />}
         </div>
       </div>
       </div>
@@ -1304,6 +1334,235 @@ function UsedRentSheet({ kind, car, rows, remark, createdBy }) {
           <span style={{ fontSize: '16px', fontWeight: '800', color: '#111e38' }}>대표이사 신 동 일</span>
         </div>
         <div style={{ fontSize: '11.2px', fontWeight: '800', letterSpacing: '3px', color: '#ad885c', marginTop: '3.2px' }}>TOTAL CAR PREMIUM SOLUTION</div>
+      </div>
+    </>
+  );
+}
+
+/**
+ * 비교 견적서(조건비교표) 줄. 신차 비교 견적서와 같은 항목·순서다.
+ * 화면의 비고 입력칸과 문서가 같은 목록을 써서 줄 이름이 어긋나지 않게 한다.
+ */
+const compareRowsOf = (isExt) => [
+  { key: 'price', label: isExt ? '현재 인수가' : '차량가격' },
+  { key: 'deposit', label: '보증금' },
+  { key: 'advance', label: '선수금' },
+  { key: 'takeover', label: '인수가' },
+  { key: 'upfront', label: isExt ? '계약 시 납입액' : '출고전 납입액' },
+  { key: 'monthly', label: '월 납입액' },
+  { key: 'months', label: '기간(개월)' },
+  { key: 'monthlyTotal', label: '월 납입액계' },
+  { key: 'afterEnd', label: '종료 후 납입액' },
+  { key: 'total', label: '총구입가' },
+  { key: 'mileage', label: '약정운행거리(년)' },
+  { key: 'maintenance', label: '정비' },
+  { key: 'note', label: '특이사항' }
+];
+
+/** 비교 견적서에 들어갈 특이사항(안별·통합)과 오른쪽 비고 열(항목별·통합)을 받는 칸 */
+function CompareNotesInput({ rows, compare, setCompare, setOpt, compareRows, input, label }) {
+  const set = (patch) => setCompare((p) => ({ ...p, ...patch }));
+  const modeBtns = (value, onPick, choices) => (
+    <span style={{ display: 'flex', gap: '0.25rem', marginLeft: 'auto' }}>
+      {choices.map(([v, text]) => (
+        <button key={v} type="button" onClick={() => onPick(v)}
+          style={{ padding: '0.2rem 0.6rem', borderRadius: '5px', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer', border: value === v ? 'none' : '1px solid var(--border-color)', background: value === v ? 'var(--primary)' : '#fff', color: value === v ? '#fff' : 'var(--text-muted)' }}>{text}</button>
+      ))}
+    </span>
+  );
+  const head = (title, hint, btns) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
+      <span style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--text-bright)' }}>{title}</span>
+      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{hint}</span>
+      {btns}
+    </div>
+  );
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <div>
+        {head('특이사항', compare.noteMode === 'merged' ? '비교 견적서 맨 아래 줄을 한 칸으로 합쳐 표시합니다' : '비교 견적서 맨 아래 줄에 안별로 표시합니다',
+          modeBtns(compare.noteMode, (v) => set({ noteMode: v }), [['merged', '통합'], ['option', '안별']]))}
+        {compare.noteMode === 'merged' ? (
+          <textarea rows={3} value={compare.mergedNote} onChange={(e) => set({ mergedNote: e.target.value })} placeholder="특이사항 입력 (안 구분 없이 하나로 표시)" style={{ ...input, resize: 'vertical' }} />
+        ) : !rows.length ? (
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>견적서에 넣을 안을 먼저 만들어 주세요.</div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(rows.length, 4)}, 1fr)`, gap: '0.6rem' }}>
+            {rows.map((r, i) => (
+              <div key={i}>
+                <span style={label}>{i + 1}안 · {r.calc.months}개월</span>
+                <textarea rows={3} value={r.opt.specialNote || ''} onChange={(e) => setOpt(r, { specialNote: e.target.value })} placeholder="특이사항 입력" style={{ ...input, resize: 'vertical' }} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div>
+        {head('비고', compare.remarkMode === 'merged' ? '오른쪽 비고 열을 한 칸으로 합쳐 표시합니다' : '오른쪽 비고 열에 항목마다 표시합니다 (비우면 -)',
+          modeBtns(compare.remarkMode, (v) => set({ remarkMode: v }), [['merged', '통합'], ['row', '항목별']]))}
+        {compare.remarkMode === 'merged' ? (
+          <textarea rows={4} value={compare.remarkMerged} onChange={(e) => set({ remarkMerged: e.target.value })} placeholder="예: 보증금 승계 · 종료 후 인수 시 이전등록비 별도" style={{ ...input, resize: 'vertical' }} />
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '0.4rem 0.8rem' }}>
+            {compareRows.map((row) => (
+              <label key={row.key} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span style={{ ...label, marginBottom: 0, minWidth: '104px' }}>{row.label}</span>
+                <input value={compare.remarks?.[row.key] || ''} onChange={(e) => set({ remarks: { ...compare.remarks, [row.key]: e.target.value } })}
+                  placeholder="-" style={{ ...input, padding: '0.3rem 0.45rem' }} />
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 고객에게 건네는 중고렌트·연장 비교 견적서 한 장(A4 세로). 신차 비교 견적서(차량 조건비교표)와 같은 모양이다.
+ * 차량가격은 견적서와 같은 기준(중고렌트 = 신차가격, 연장 = 현재 인수가), 비율도 그 값 기준이다.
+ */
+function UsedRentCompareSheet({ kind, car, rows, compare, createdBy }) {
+  const K = USED_KINDS[kind] || USED_KINDS.중고렌트;
+  const isExt = kind === '계약연장';
+  const today = todayYmd();
+  const sheetPrice = isExt ? Number(car.usedPrice) || 0 : Number(car.newCarPrice) || 0;
+  const rate = (n) => (sheetPrice > 0 ? `${Math.round((n / sheetPrice) * 100)}%` : '-');
+  const quoteNo = `RU-${today.replace(/-/g, '').substring(2)}-${String(Math.max(0, Math.round((rows[0]?.calc.profit || 0) / 10000))).padStart(3, '0')}`;
+  const list = compareRowsOf(isExt);
+  const GOLD = '#ad885c';
+  const NAVY = '#111e38';
+  const headCell = { background: NAVY, color: '#fff', borderBottom: `1px solid ${GOLD}`, borderRight: `1px solid ${GOLD}`, textAlign: 'center' };
+  const muted = { textAlign: 'center', color: '#94a3b8' };
+
+  const values = (r) => {
+    const { calc, opt } = r;
+    const text = takeoverTextOf(opt);
+    const deposit = Number(calc.deposit) || 0;
+    const advance = Number(calc.advancePayment) || 0;
+    const monthlyTotal = (Number(calc.monthlyFee) || 0) * (Number(calc.months) || 0);
+    const after = (Number(calc.takeoverPrice) || 0) - deposit;
+    return {
+      price: [won(isExt ? calc.usedPrice : car.newCarPrice)],
+      deposit: deposit > 0 ? [won(deposit)] : ['-', muted],
+      advance: advance > 0 ? [won(advance)] : ['-', muted],
+      takeover: text ? [text, { textAlign: 'center', fontWeight: 700, color: '#b45309' }] : [won(calc.takeoverPrice)],
+      upfront: [won(deposit + advance), { fontWeight: 800, color: NAVY }],
+      monthly: [won(calc.monthlyFee), { fontWeight: 800, fontSize: '15.2px', color: NAVY }],
+      months: [calc.months],
+      monthlyTotal: [won(monthlyTotal), { fontWeight: 600 }],
+      // 인수 없이 반납하는 안은 만기에 낼 돈이 없고 보증금만 돌려받는다
+      afterEnd: text
+        ? [deposit > 0 ? `보증금 반환 (${won(deposit)})` : '-', { textAlign: 'center' }]
+        : after < 0 ? [`보증금 반환 (${won(-after)})`, { textAlign: 'center' }] : [won(after)],
+      total: [
+        <>{won(advance + monthlyTotal + (text ? 0 : Number(calc.takeoverPrice) || 0))}{text && <div style={{ fontSize: '9pt', fontWeight: 600, color: '#b45309' }}>반납 시 총 비용</div>}</>,
+        { fontWeight: 800, fontSize: '15.2px' }
+      ],
+      mileage: [`${won(opt.mileage || 20000)}km`],
+      maintenance: [opt.maintenance ? '가입' : '미가입', { textAlign: 'center' }]
+    };
+  };
+  const vals = rows.map(values);
+  const noteCell = { verticalAlign: 'top', whiteSpace: 'pre-wrap', lineHeight: 1.35, textAlign: 'left', padding: '10px', fontSize: '12.5px' };
+
+  return (
+    <>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '22px', marginTop: '4.8px', borderBottom: `2px solid ${GOLD}`, paddingBottom: '9.6px' }}>
+        <div style={{ width: '150px' }}><span style={{ fontSize: '17.6px', fontWeight: 800, color: NAVY }}>(주)렌트베네핏</span></div>
+        <h2 style={{ fontWeight: 800, fontSize: '27.2px', color: NAVY, margin: 0, letterSpacing: '1px', flex: 1, textAlign: 'center' }}>{K.compareTitle}</h2>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', width: '150px' }}><img src="/logo.png" alt="RENT BENefit" style={{ height: '32px', width: 'auto', objectFit: 'contain' }} /></div>
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '16px', color: NAVY, fontSize: '15.68px', fontWeight: 700 }}>
+        <div>
+          <div><span style={{ color: GOLD, marginRight: '9.6px' }}>수신</span>{car.partyName || '-'} 귀하</div>
+          <div style={{ fontSize: '13.6px', fontWeight: 600, color: '#555', marginTop: '4px' }}>
+            차량번호 {car.plateNo || '-'}
+            {isExt
+              ? <> · 연장 시작일 {car.startDate || '-'}{car.contractNo ? ` · 현재 계약 ${car.contractNo}` : ''}</>
+              : <>{car.registrationDate ? ` · 최초등록 ${car.registrationDate}` : ''}{car.exteriorColor ? ` · 외장 ${car.exteriorColor}` : ''}</>}
+          </div>
+        </div>
+        <div style={{ color: '#555', fontWeight: 500, fontSize: '14.4px', textAlign: 'right' }}>
+          <div>작성일 {today}</div>
+          <div>견적번호 {quoteNo}</div>
+          <div>담당자 {createdBy} 팀장</div>
+        </div>
+      </div>
+
+      <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: '14.08px', color: '#334155', background: '#fff', borderTop: `3px solid ${NAVY}`, borderBottom: `3px solid ${NAVY}` }}>
+        <colgroup>
+          <col style={{ width: '140px' }} />
+          {rows.map((_, i) => <col key={i} />)}
+          <col style={{ width: '150px' }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th rowSpan={2} style={{ ...headCell, fontWeight: 800, fontSize: '15.2px' }}>구 분</th>
+            <th colSpan={Math.max(1, rows.length)} style={{ ...headCell, fontWeight: 800, fontSize: '16px', padding: '16px 8px', letterSpacing: '0.5px' }}>
+              {car.carModel || '차종 미입력'}
+            </th>
+            <th rowSpan={2} style={{ ...headCell, borderRight: 'none', fontWeight: 800, fontSize: '15.2px' }}>비고</th>
+          </tr>
+          <tr>
+            {rows.length ? rows.map(({ calc, opt }, i) => (
+              <th key={i} style={{ ...headCell, padding: '11px 8px', fontWeight: 700 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5.6px', fontSize: '11pt', fontWeight: 800, lineHeight: 1.3, whiteSpace: 'nowrap' }}>
+                  <span style={{ background: GOLD, color: '#fff', padding: '1.6px 6.4px', borderRadius: '4px' }}>{i + 1}안</span>
+                  <span>{calc.months}개월</span>
+                </div>
+                <div style={{ fontSize: '9pt', fontWeight: 500, color: '#cbd5e1', lineHeight: 1.6, marginTop: '4px' }}>
+                  <div>보증금 {rate(calc.deposit)}</div>
+                  <div>선수금 {rate(calc.advancePayment)}</div>
+                  <div>{takeoverTextOf(opt) || `인수가 ${rate(calc.takeoverPrice)}`}</div>
+                </div>
+              </th>
+            )) : <th style={{ ...headCell, padding: '11px 8px' }}>-</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((row, k) => {
+            const bg = k % 2 ? '#f9f8f6' : '#ffffff';
+            const line = row.key === 'total' ? { borderTop: `2px solid ${GOLD}`, borderBottom: `2px solid ${GOLD}` } : {};
+            const cellBase = { padding: '11px 10px', borderBottom: '1px solid #e9e6e0', borderRight: `1px solid ${GOLD}`, background: bg };
+            let cells;
+            if (row.key === 'note') {
+              cells = compare.noteMode === 'merged'
+                ? [<td key="m" colSpan={Math.max(1, rows.length)} style={{ ...cellBase, ...noteCell }}>{compare.mergedNote?.trim() || '-'}</td>]
+                : (rows.length ? rows : [null]).map((r, i) => <td key={i} style={{ ...cellBase, ...noteCell }}>{r?.opt.specialNote?.trim() || '-'}</td>);
+            } else {
+              cells = (rows.length ? vals : [null]).map((v, i) => {
+                const [content, extra] = v ? v[row.key] : ['-', muted];
+                return <td key={i} style={{ ...cellBase, textAlign: 'right', paddingRight: '24px', fontWeight: 500, fontVariantNumeric: 'tabular-nums', ...extra }}>{content}</td>;
+              });
+            }
+            // 비고 열: 항목별이면 줄마다, 통합이면 첫 줄에서 아래 끝까지 한 칸
+            let remarkCell = null;
+            if (compare.remarkMode === 'merged') {
+              if (k === 0) remarkCell = <td rowSpan={list.length} style={{ ...cellBase, borderRight: 'none', background: '#fff', ...noteCell, color: '#333' }}>{compare.remarkMerged?.trim() || ''}</td>;
+            } else {
+              const t = compare.remarks?.[row.key]?.trim();
+              remarkCell = <td style={{ ...cellBase, borderRight: 'none', fontSize: '12.5px', lineHeight: 1.35, whiteSpace: 'pre-wrap', ...(t ? { color: '#333', textAlign: 'left' } : muted) }}>{t || '-'}</td>;
+            }
+            return (
+              <tr key={row.key} style={line}>
+                <td style={{ ...cellBase, color: NAVY, fontWeight: 800, textAlign: 'center', whiteSpace: 'nowrap', padding: '11px 12px' }}>{row.label}</td>
+                {cells}
+                {remarkCell}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div style={{ textAlign: 'right', fontSize: '11px', color: '#555', marginTop: '6px', fontWeight: 600 }}>
+        대당 / {isExt ? '차량가격: 현재 인수가' : '차량가격: 신차 가격'} / 월 납입액: VAT 포함
+      </div>
+
+      <div style={{ flex: 1 }} />
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '20px', fontSize: '12.48px', color: '#777', fontWeight: 500, borderTop: '1px solid #e9e6e0', paddingTop: '14px' }}>
+        <div>본 비교표는 계약 조건에 따라 변동될 수 있습니다. · TEL 02-547-0303 · rent@sdibenefit.com</div>
+        <div style={{ color: GOLD, fontWeight: 800, letterSpacing: '2px', fontSize: '13.6px' }}>RENT BENEFIT</div>
       </div>
     </>
   );

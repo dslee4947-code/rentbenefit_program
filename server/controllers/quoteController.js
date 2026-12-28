@@ -340,7 +340,7 @@ export const saveQuoteDocument = async (req, res) => {
       return res.status(400).json({ success: false, message: '견적서에 고객명이 없어 저장할 자리를 정하지 못했습니다.' });
     }
 
-    const docType = ['비교견적서', '중고렌트견적서', '연장견적서'].includes(req.body.docType) ? req.body.docType : '견적서';
+    const docType = QUOTE_DOC_TYPES.includes(req.body.docType) ? req.body.docType : '견적서';
     const settings = await getDocumentSettings();
     const fileName = `${fillPattern(settings.fileNames.quote, {
       문서종류: docType,
@@ -369,7 +369,7 @@ export const saveQuoteDocument = async (req, res) => {
 };
 
 const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
-const QUOTE_DOC_TYPES = ['견적서', '비교견적서', '중고렌트견적서', '연장견적서'];
+const QUOTE_DOC_TYPES = ['견적서', '비교견적서', '중고렌트견적서', '연장견적서', '중고렌트비교견적서', '연장비교견적서'];
 
 /**
  * 견적서 PDF를 고객에게 메일로 보낸다(대표님 2026-12-15 "고객 연락처로 진행 시 메일을 바로").

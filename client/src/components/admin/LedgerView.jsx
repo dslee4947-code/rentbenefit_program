@@ -515,8 +515,18 @@ const isInsuranceRefund = (e) => e.side === '입금' && /환급/.test(`${e.categ
 const RECOVER_WINDOW_DAYS = 100;
 const OFFSET_WINDOW_DAYS = 365;
 const RECOVER_LABEL = { fine: /과태료|통행료|범칙금|주차/, maint: /정비|점검|타이어|오일|정기/ };
+/**
+ * 고객 몫 과태료·통행료 줄인지. 분류가 '과태료·통행료'가 아니어도 이름이 과태료·범칙금·주차위반·미납 통행료면 같다
+ * ('주차위반 80,000'이 '기타'로 들어가 판관비로 잡혔다, 2026-12-28). 주차비·하이패스 충전은 회사 비용이라 아니다.
+ */
+const FINE_LABEL = /과태료|범칙금|주차\s*위반|미납\s*(통행료|주차)/;
+const isFineEntry = (e) => (e.category === '과태료·통행료' || (['기타', ''].includes(e.category || '') && FINE_LABEL.test(e.label || '')))
+  && !/환급|환불/.test(e.label || '');
+/** 직원·회사가 쓴 통행료('미납통행료/직원'). 고객에게 받을 돈이 아니라 그대로 판관비다 */
+const isCompanyFine = (e) => isFineEntry(e) && /직원|당사|회사/.test(e.label || '');
 const recoverKindOf = (e) => {
-  if (e.category === '과태료·통행료') return 'fine';
+  if (isCompanyFine(e)) return null;
+  if (isFineEntry(e)) return 'fine';
   if (e.category === '정기점검' || matchMaintenance(e)) return 'maint';
   return null;
 };
@@ -544,7 +554,7 @@ const matchRecoveries = (entries, rentBySeq, billingRounds = [], { maintenance =
 
   const enough = (left, amount) => left >= amount * 0.95;
   const diffNote = (got, amount) => (got !== amount ? ` (차이 ${toCommaString(amount - got)})` : '');
-  return targets.map(({ e, kind }) => {
+  const results = targets.map(({ e, kind }) => {
     const amount = Number(e.amount);
     const after = (d, days) => dayOf(d) >= dayOf(e.date) && dayOf(d) - dayOf(e.date) <= days;
     const take = (left) => Math.min(left, amount);
@@ -571,6 +581,22 @@ const matchRecoveries = (entries, rentBySeq, billingRounds = [], { maintenance =
     }
     return { entry: e, kind, got: 0, via: null };
   });
+  /**
+   * 몇 건을 모아 다음 렌트료에 한꺼번에 얹어 받기도 한다(통행료 1,400 + 1,600 + 2,300 → 다음 달 +5,300).
+   * 한 건씩 맞춘 뒤 남은 과태료를, 렌트료 입금 전 100일 안에 낸 것부터 그 달 남은 차액에 다 들어가는 만큼만 맞춘다.
+   */
+  rents.forEach((rent) => {
+    results.forEach((m) => {
+      if (m.via || m.kind !== 'fine' || rent.left <= 0) return;
+      const amount = Number(m.entry.amount);
+      const gap = dayOf(rent.e.date) - dayOf(m.entry.date);
+      if (gap <= 0 || gap > RECOVER_WINDOW_DAYS || amount > rent.left) return;
+      rent.left -= amount;
+      m.got = amount;
+      m.via = `${ymd(rent.e.date)} ${rent.e.label || '렌트료'}에 다른 건과 함께 얹어 받음`;
+    });
+  });
+  return results;
 };
 
 /**
@@ -1285,7 +1311,9 @@ function ProfitReview({ ledgerId, entries, terms, periods, rentBySeq, billingRou
         else out.maintenance += amount;
         return;
       }
-      if (cat === '과태료·통행료') out.fines += amount;
+      // 직원·회사가 쓴 통행료는 고객에게 받을 돈이 아니라 그대로 판관비다
+      if (isCompanyFine(e)) { out.operating += amount; out.operatingByCat['과태료·통행료 (직원·회사)'] = (out.operatingByCat['과태료·통행료 (직원·회사)'] || 0) + amount; }
+      else if (isFineEntry(e)) out.fines += amount;
       else if (cat === '차량작업') out.vehicleWork += amount;
       // 공제조합 보험료는 보험이다(예전에는 판관비로 잡혀 '판관비 초과'가 떴다, Benz-003). 출자금은 돌려받을 돈이라 따로 둔다
       else if (isCoopShare(e)) out.coopShare += amount;
@@ -1591,10 +1619,22 @@ function LedgerView({ showToast, currentUser }) {
   const billingRounds = useMemo(() => Object.values(scheduleRounds).flat(), [scheduleRounds]);
 
   // 구간별 월 렌트료. 렌트료 줄이 이보다 크면 과태료 등을 얹어 받은 것으로 본다(수익성 검토).
-  const rentBySeq = useMemo(() => Object.fromEntries(periods.map((p) => [
-    p.seq || 1,
-    Number(p.monthlyRent) || Number(ledger?.terms?.monthlyRent) || 0
-  ])), [periods, ledger]);
+  // 원장 조건의 월 렌트료가 1회차 일할 금액 등으로 실제보다 크게 적힌 갑지가 있다(Benz-004: 4,083,935 / 실제 3,151,445).
+  // 그러면 렌트료에 얹어 받은 과태료를 못 찾아 판관비로 남는다. 그 구간에 두 번 이상 들어온 렌트료 금액 중
+  // 가장 자주 들어온 금액이 더 작으면 그것을 월 렌트료로 본다(2026-12-28).
+  const rentBySeq = useMemo(() => Object.fromEntries(periods.map((p) => {
+    const seq = p.seq || 1;
+    const terms = Number(p.monthlyRent) || Number(ledger?.terms?.monthlyRent) || 0;
+    const counts = new Map();
+    entries.forEach((e) => {
+      if (e.side !== '입금' || (e.periodSeq || 1) !== seq || !(rentRoundOf(e) || e.category === '렌트료')) return;
+      const a = Number(e.amount) || 0;
+      if (a > 0) counts.set(a, (counts.get(a) || 0) + 1);
+    });
+    let usual = 0, best = 1;
+    counts.forEach((c, a) => { if (c > best || (c === best && c > 1 && a < usual)) { best = c; usual = a; } });
+    return [seq, usual > 0 && (!terms || usual < terms) ? usual : terms];
+  })), [periods, ledger, entries]);
 
   const authHeaders = useMemo(() => ({
     'Content-Type': 'application/json',

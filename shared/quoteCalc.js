@@ -219,6 +219,16 @@ export const getMaintenanceBreakdown = (opt, vehicle) => {
 export const getCalculatedMaintenanceFee = (opt, vehicle) => getMaintenanceBreakdown(opt, vehicle).monthlyFee;
 
 /**
+ * 안에 따로 넣은 할인 금액. 비워 두면(null/undefined/'') null을 돌려주어 차의 할인 금액을 따르게 한다.
+ */
+export const optionDiscountOf = (opt) => {
+  const v = opt?.discountPrice;
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+
+/**
  * 견적 한 안(opt)의 원가·렌트료·이익을 계산한다.
  * vehicle은 견적 화면의 차량 상태(견적서 comparisonVehicles에 저장되는 값)다.
  */
@@ -268,7 +278,6 @@ export const calculateQuoteOption = (opt, vehicle) => {
   const {
     carPrice,
     carOptionPrice,
-    discountPrice,
     consignmentFee,
     isBondExempt,
     globalInsuranceFee,
@@ -286,7 +295,9 @@ export const calculateQuoteOption = (opt, vehicle) => {
   // 총 차량가격 = 차량가격 + 옵션가격
   const totalCarPrice = carPrice + carOptionPrice;
   
-  // 할인/면세액
+  // 할인/면세액. 안(opt)마다 할인을 따로 넣었으면 그 값을, 아니면 차의 할인 금액을 쓴다.
+  // 비교 견적서에서 안마다 할인을 다르게 보여 줄 수 있게 한 것이다(2026-12-29).
+  const discountPrice = optionDiscountOf(opt) ?? (Number(vehicle.discountPrice) || 0);
   const discountAmount = discountPrice;
   
   // 차량가격 (11행: E11) -> 8번 결론식: 기본차량가 + 옵션가 - 할인가 + 탁송료

@@ -546,3 +546,21 @@ test('전기차 취득세 감면: 한도만큼 빼고, 원가가 줄어 렌트�
   const legacy = { ...ev }; delete legacy.evAcqTaxReliefCap;
   assert.equal(calculateQuoteOption(auto, legacy).evAcqTaxRelief, 0);
 });
+
+test('안별 할인 금액: 넣으면 그 안만 차 할인 대신 적용, 비우면 차 할인을 따른다', async () => {
+  const { optionDiscountOf } = await import('../../shared/quoteCalc.js');
+  const veh = { ...baseVehicle(), discountPrice: 1000000 };
+  const follow = calculateQuoteOption(baseOption(), veh);
+  assert.equal(follow.discountAmount, 1000000);
+  assert.equal(calculateQuoteOption(baseOption({ discountPrice: '' }), veh).discountAmount, 1000000);
+  assert.equal(calculateQuoteOption(baseOption({ discountPrice: null }), veh).discountAmount, 1000000);
+  const own = calculateQuoteOption(baseOption({ discountPrice: 5000000 }), veh);
+  assert.equal(own.discountAmount, 5000000);
+  assert.equal(own.netVehiclePrice, follow.netVehiclePrice - 4000000);
+  assert.ok(own.totalCost < follow.totalCost);
+  // 0을 넣으면 '할인 없음'으로 차 할인도 빼고 계산한다
+  assert.equal(calculateQuoteOption(baseOption({ discountPrice: 0 }), veh).discountAmount, 0);
+  assert.equal(optionDiscountOf({ discountPrice: -5 }), null);
+  // 차에 할인이 없던 예전 견적도 그대로
+  assert.equal(calculateQuoteOption(baseOption(), { ...baseVehicle(), discountPrice: undefined }).discountAmount, 0);
+});

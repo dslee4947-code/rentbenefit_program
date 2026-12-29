@@ -347,6 +347,28 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
     updateActiveVehicle({ discountPrice, options });
   };
 
+  // 비교 견적서의 안별 할인 금액. 비워 두면 위의 차 할인 금액을 따른다(shared/quoteCalc.js optionDiscountOf).
+  // 우리 회사 안이 '렌트료 직접입력'이면 위 할인처럼 줄어든 원가만큼 월 렌트료도 내린다.
+  // 타사 안은 받은 견적의 렌트료를 그대로 둔다(그쪽 렌트료에 이미 할인이 들어 있다).
+  const optionDiscountBaseRef = useRef(null);
+  const endOptionDiscountEdit = () => { optionDiscountBaseRef.current = null; };
+  const changeOptionDiscount = (veh, opt, raw) => {
+    const key = `${veh.id}-${opt.id}`;
+    if (optionDiscountBaseRef.current?.key !== key) optionDiscountBaseRef.current = { key, veh, opt };
+    const { veh: baseVeh, opt: baseOpt } = optionDiscountBaseRef.current;
+    const discountPrice = String(raw).replace(/[^0-9]/g, '') === '' ? null : parseNumber(raw);
+    const fields = { discountPrice };
+    const isOtherCompany = !!(baseOpt.companyName || '').trim() && baseOpt.companyName.trim() !== OWN_COMPANY_NAME;
+    const months = Math.round(Number(baseOpt.termYears) * 12);
+    if (!isOtherCompany && baseOpt.calcMode === 'manual' && baseOpt.monthlyFeeInput > 0 && baseOpt.contractType !== '리스' && months) {
+      const saved = calculateQuoteOption(baseOpt, baseVeh).totalCost - calculateQuoteOption({ ...baseOpt, discountPrice }, baseVeh).totalCost;
+      fields.monthlyFeeInput = saved
+        ? Math.max(0, Math.round((baseOpt.monthlyFeeInput - saved / months) / 100) * 100)
+        : baseOpt.monthlyFeeInput;
+    }
+    updateVehicleOption(veh.id, opt.id, fields);
+  };
+
   // 비교표는 여러 차량의 안을 한 화면에 함께 보여주므로, 활성 차량이 아닌 안도 수정할 수 있어야 한다
   const updateVehicleOption = (vehicleId, optionId, fields) => {
     setVehicles(prev => prev.map(v => {
@@ -3982,6 +4004,30 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                           />
                           만기 반납 (인수 불가)
                         </label>
+                        <label style={{ display: 'block', marginTop: '0.4rem', fontSize: '0.75rem', fontWeight: '700', color: 'var(--text-muted)' }}>
+                          할인 금액 (원)
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={opt.discountPrice === null || opt.discountPrice === undefined || opt.discountPrice === '' ? '' : toCommaString(opt.discountPrice)}
+                            placeholder={veh.discountPrice > 0 ? `차 할인 ${toCommaString(veh.discountPrice)}` : '할인 없음'}
+                            onBlur={endOptionDiscountEdit}
+                            onChange={(e) => changeOptionDiscount(veh, opt, e.target.value)}
+                            style={{
+                              display: 'block',
+                              width: '100%',
+                              marginTop: '0.2rem',
+                              padding: '0.45rem 0.6rem',
+                              borderRadius: '6px',
+                              border: '1px solid var(--border-color)',
+                              background: 'var(--bg-main)',
+                              color: 'var(--text-bright)',
+                              fontSize: '0.82rem',
+                              fontWeight: '400',
+                              fontFamily: 'inherit'
+                            }}
+                          />
+                        </label>
                       </div>
                     ))}
                   </div>
@@ -4593,6 +4639,20 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                     ))}
                     <td style={{ background: '#ffffff', textAlign: 'center', color: '#94a3b8' }}>-</td>
                   </tr>
+                  {/* 할인 금액 - 어느 안이든 할인이 있을 때만 줄을 넣는다 */}
+                  {displaySelectedOptions.some(({ calc }) => calc.discountAmount > 0) && (
+                    <tr>
+                      <td className="row-header" style={{ background: '#ffffff', borderRight: '1px solid #ad885c' }}>할인 금액</td>
+                      {displaySelectedOptions.map(({ calc }, idx) => (
+                        <td key={idx} style={getCellStyles(idx, false, calc.discountAmount > 0
+                          ? { fontWeight: '700', color: '#b91c1c' }
+                          : { textAlign: 'center', paddingLeft: '16px', paddingRight: '16px' })}>
+                          {calc.discountAmount > 0 ? `- ${toCommaString(calc.discountAmount)}` : '-'}
+                        </td>
+                      ))}
+                      <td style={{ background: '#ffffff', textAlign: 'center', color: '#94a3b8' }}>-</td>
+                    </tr>
+                  )}
                   {/* 보증금 */}
                   <tr>
                     <td className="row-header" style={{ background: '#f9f8f6', borderRight: '1px solid #ad885c' }}>보증금</td>

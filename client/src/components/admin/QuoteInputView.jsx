@@ -1078,8 +1078,20 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
   };
 
   // 현재 견적 내용을 DB에 저장한다. silent=true면 검증 실패/에러를 조용히 무시한다(인쇄·문서함저장 시 백그라운드 자동저장용).
-  const saveQuoteRecord = async ({ silent = false, overrideOpt = null } = {}) => {
-    if (silent ? !isFormValidForSave() : !validateForm()) return null;
+  // warnUnsaved=true: 인쇄·PDF처럼 저장을 뒤에서 하는 버튼용. 저장이 안 되면 문서는 그대로 만들되
+  // "프로그램에 안 남았다"고 알린다. 모르고 넘어가면 나중에 [불러오기]에서 견적을 못 찾는다(2026-12-28 GLE 견적).
+  const saveQuoteRecord = async ({ silent = false, overrideOpt = null, warnUnsaved = false } = {}) => {
+    const unsaved = (why) => {
+      if (warnUnsaved) showToast(`이 견적은 프로그램에 저장되지 않았습니다. ${why} 그래야 [불러오기]에 남습니다.`, 'error');
+      return null;
+    };
+    if (silent && !isFormValidForSave()) {
+      if (!activeVehicle.carModel || !activeVehicle.carModel.trim()) return unsaved('차종을 넣어 주세요.');
+      return unsaved(useExistingCustomer
+        ? '[기존 고객 검색]에서 고객을 골라 주세요.'
+        : '신규 고객은 사업자/주민번호까지 넣거나, [기존 고객 검색]에서 고객을 골라 주세요.');
+    }
+    if (!silent && !validateForm()) return null;
 
     // Get the currently selected option values (use first selected option as primary),
     // unless the caller explicitly picked one (e.g. "최종선택" on a specific comparison card)
@@ -1220,12 +1232,14 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
       if (!silent) {
         const err = await response.json();
         showToast(err.message || '견적서 저장에 실패했습니다.', 'error');
+        return null;
       }
-      return null;
+      const err = await response.json().catch(() => ({}));
+      return unsaved(err.message ? `(${err.message})` : '');
     } catch (err) {
       console.error(err);
       if (!silent) showToast('서버 통신 오류', 'error');
-      return null;
+      return unsaved('(서버 통신 오류)');
     }
   };
 
@@ -1339,7 +1353,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
     if (pdfMaking) return;
     setPdfMaking(true);
     try {
-      const saved = saveQuoteRecord({ silent: true });
+      const saved = saveQuoteRecord({ silent: true, warnUnsaved: true });
       const blob = await makeSheetPdf();
       if (!blob) throw new Error('견적서 화면을 찾지 못했습니다.');
 
@@ -4151,7 +4165,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
             onClick={() => {
               // 견적 내용은 DB에, 인쇄한 모양 그대로의 PDF는 계약자 폴더에 남긴다.
               // 인쇄를 기다리게 하지 않도록 저장은 뒤에서 따로 돌린다.
-              saveQuoteRecord({ silent: true }).then((result) => {
+              saveQuoteRecord({ silent: true, warnUnsaved: true }).then((result) => {
                 if (result?.savedQuote?._id) archiveQuotePdf(result.savedQuote._id);
               });
               printSheet(printFormType === 'comparison'

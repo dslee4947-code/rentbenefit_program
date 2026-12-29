@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { printFitted, makeFittedPdf, makeFittedImage, PRINT_MARGIN_MM } from '../../utils/printFit.js';
+import { downloadComparisonExcel } from '../../utils/comparisonExcel.js';
 import usePhoneFit, { phoneFitStyles } from '../../utils/usePhoneFit.js';
 import { Sparkles, Save, ArrowRight, UserPlus, Users, Car, Coins, Settings, HelpCircle, CheckCircle, Plus, Trash2, FolderOpen, X, Search, List, Edit, ChevronLeft, ChevronRight, Mail } from 'lucide-react';
 import { formatCustomerName, cleanSpecValue, extractQuoteVehicleDetail } from '../../utils/format.js';
@@ -1314,6 +1315,7 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
    * 내려받은 파일과 같은 PDF를 계약자 폴더에도 남긴다.
    */
   const [pdfMaking, setPdfMaking] = useState(false);
+  const [excelMaking, setExcelMaking] = useState(false);
   // 사진으로 받기: 만든 사진을 미리 보여 주고 [사진 저장·카톡 보내기]로 내보낸다
   const [imageShot, setImageShot] = useState(null); // { url, file }
   const [imageMaking, setImageMaking] = useState(false);
@@ -1696,6 +1698,68 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
   const isComparisonLandscape = printFormType === 'comparison' && displaySelectedOptions.length >= 5;
   // 회사명 줄은 타사 견적이 하나라도 있을 때만 넣는다. 우리 안끼리 비교하는 표에는 필요 없다
   const hasCompanyRow = displaySelectedOptions.some(({ opt }) => opt.companyName?.trim());
+
+  // 비교 견적서 엑셀: 아래 비교표와 같은 줄·같은 계산으로 만든다(utils/comparisonExcel.js).
+  // 비교표 줄을 고치면 여기도 같이 고친다.
+  const comparisonExcelData = () => {
+    const items = displaySelectedOptions;
+    const months = (opt) => opt.termYears * 12;
+    const monthlyTotal = ({ opt, calc }) => calc.monthlyLeaseFee * months(opt);
+    const rows = [{ label: '차량가격', cells: items.map(({ calc }) => calc.totalCarPrice) }];
+    if (items.some(({ calc }) => calc.discountAmount > 0)) {
+      rows.push({ label: '할인 금액', kind: 'discount', cells: items.map(({ calc }) => (calc.discountAmount > 0 ? calc.discountAmount : '-')) });
+      rows.push({ label: '실판매 금액', kind: 'strong', cells: items.map(({ calc }) => calc.totalCarPrice - calc.discountAmount) });
+    }
+    rows.push(
+      { label: '보증금', cells: items.map(({ calc }) => (calc.deposit > 0 ? calc.deposit : '-')) },
+      { label: '선수금', cells: items.map(({ calc }) => (calc.advancePayment > 0 ? calc.advancePayment : '-')) },
+      { label: '인수가', cells: items.map(({ opt, calc }) => (opt.returnOnly ? '만기 반납' : calc.takeoverPrice)) },
+      { label: '출고전 납입액', kind: 'strong', cells: items.map(({ calc }) => calc.deposit + calc.advancePayment) },
+      { label: '월 납입액', kind: 'strong', cells: items.map(({ calc }) => calc.monthlyLeaseFee) },
+      { label: '기간(개월)', cells: items.map(({ opt }) => months(opt)) },
+      { label: '월 납입액계', cells: items.map(monthlyTotal) },
+      { label: '종료 후 납입액', cells: items.map(({ opt, calc }) => (opt.returnOnly
+        ? (calc.deposit > 0 ? `보증금 반환 (${toCommaString(calc.deposit)})` : '-')
+        : calc.takeoverPrice - calc.deposit)) },
+      { label: '총구입가', kind: 'total', cells: items.map((it) => it.calc.advancePayment + monthlyTotal(it) + (it.opt.returnOnly ? 0 : it.calc.takeoverPrice)) },
+      { label: '약정운행거리(년)', cells: items.map(({ opt }) => (opt.mileage ? `${opt.mileage.toLocaleString()}km` : '20,000km')) },
+      { label: '정비', cells: items.map(({ opt }) => (opt.isMaintenanceEnabled !== false ? '가입' : '미가입')) }
+    );
+    const noteCells = isSpecialNoteMerged
+      ? [{ text: mergedSpecialNote.trim() || '-', span: items.length }]
+      : isSpecialNoteByVehicle
+        ? noteVehicleGroups.map(({ veh, span }) => ({ text: veh.specialNote?.trim() || '-', span }))
+        : items.map(({ opt }) => ({ text: opt.specialNote?.trim() || '-', span: 1 }));
+    return {
+      customer: displayCustomerName,
+      date: todayDateStr,
+      quoteNo: `RB-${todayDateStr.replace(/-/g, '').substring(2)}-${formatProfitCode(firstOption?.calc?.profitMargin)}`,
+      landscape: items.length >= 5,
+      groups: vehicleColSpans.map(({ model, span }) => ({ model, span })),
+      companies: hasCompanyRow ? items.map(({ opt }) => opt.companyName?.trim() || OWN_COMPANY_NAME) : null,
+      options: items.map(({ opt }) => ({
+        title: `${opt.name} · ${opt.contractType || '렌트'} · ${months(opt)}개월`,
+        cond: `보증금 ${Math.round(opt.depositRate * 100)}% / 선수금 ${Math.round(opt.advancePaymentRate * 100)}% / ${opt.returnOnly ? '만기 반납' : `인수가 ${Math.round(opt.residualRate * 100)}%`}`
+      })),
+      rows,
+      note: { label: '특이사항', cells: noteCells },
+      footer: '본 비교표는 계약 조건에 따라 변동될 수 있습니다.'
+    };
+  };
+  const downloadComparisonXlsx = async () => {
+    if (excelMaking) return;
+    setExcelMaking(true);
+    try {
+      // 인쇄·PDF처럼 견적 내용도 프로그램에 남긴다
+      saveQuoteRecord({ silent: true, warnUnsaved: true });
+      await downloadComparisonExcel(comparisonExcelData(), `비교견적서_${displayCustomerName}_${todayDateStr}`);
+    } catch (err) {
+      console.error(err);
+      showToast(`엑셀 파일을 만들지 못했습니다. ${err.message || ''}`, 'error');
+    } finally {
+      setExcelMaking(false);
+    }
+  };
   // 핸드폰 축소: 비교견적서는 세로 900px, 가로(5안 이상) 1250px 폭으로 그린 모양을 줄인다
   const COMPARISON_PHONE_WIDTH = isComparisonLandscape ? 1250 : 900;
   const rentalFit = phoneFitStyles(usePhoneFit(rentalScrollRef, rentalSheetRef, RENTAL_SHEET_WIDTH_PX, [printFormType]), RENTAL_SHEET_WIDTH_PX);
@@ -4263,6 +4327,20 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
           >
             {imageMaking ? '사진 만드는 중…' : '사진으로 받기'}
           </button>
+          {printFormType === 'comparison' && (
+            <button
+              type="button"
+              disabled={excelMaking}
+              onClick={downloadComparisonXlsx}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '0.4rem', background: '#fff', color: '#15803d',
+                border: '1.5px solid #15803d', padding: '0.55rem 1.1rem', borderRadius: '8px', fontWeight: '700',
+                cursor: excelMaking ? 'wait' : 'pointer', opacity: excelMaking ? 0.6 : 1
+              }}
+            >
+              {excelMaking ? '엑셀 만드는 중…' : '엑셀로 받기'}
+            </button>
+          )}
           <button
             type="button"
             onClick={openQuoteMail}
@@ -4641,8 +4719,10 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                     ))}
                     <td style={{ background: '#ffffff', textAlign: 'center', color: '#94a3b8' }}>-</td>
                   </tr>
-                  {/* 할인 금액 - 어느 안이든 할인이 있을 때만 줄을 넣는다 */}
+                  {/* 할인 금액 + 실판매 금액 - 어느 안이든 할인이 있을 때만 두 줄을 함께 넣는다.
+                      실판매 금액 = 차량가격 - 할인 금액(할인이 없는 안은 차량가격 그대로) */}
                   {displaySelectedOptions.some(({ calc }) => calc.discountAmount > 0) && (
+                    <>
                     <tr>
                       <td className="row-header" style={{ background: '#ffffff', borderRight: '1px solid #ad885c' }}>할인 금액</td>
                       {displaySelectedOptions.map(({ calc }, idx) => (
@@ -4654,6 +4734,16 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
                       ))}
                       <td style={{ background: '#ffffff', textAlign: 'center', color: '#94a3b8' }}>-</td>
                     </tr>
+                    <tr>
+                      <td className="row-header" style={{ background: '#ffffff', borderRight: '1px solid #ad885c' }}>실판매 금액</td>
+                      {displaySelectedOptions.map(({ calc }, idx) => (
+                        <td key={idx} style={getCellStyles(idx, false, { fontWeight: '800', color: '#111e38' })}>
+                          {toCommaString(calc.totalCarPrice - calc.discountAmount)}
+                        </td>
+                      ))}
+                      <td style={{ background: '#ffffff', textAlign: 'center', color: '#94a3b8' }}>-</td>
+                    </tr>
+                    </>
                   )}
                   {/* 보증금 */}
                   <tr>

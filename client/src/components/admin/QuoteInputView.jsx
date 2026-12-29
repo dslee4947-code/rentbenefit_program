@@ -4507,10 +4507,12 @@ function QuoteInputView({ setActiveTab, setPrefilledQuoteData, setPrefilledContr
               <table className="comparison-table-modern" style={{ tableLayout: 'fixed' }}>
                 {/* 안 열은 내용 길이와 상관없이 늘 같은 폭(대표님 2026-11-18 "1안만 넓고 2안은 좁다").
                     구분·비고만 폭을 정하고, 안 열은 폭을 비워 남은 폭을 똑같이 나눠 갖게 한다(table-layout: fixed) */}
+                {/* 안이 1개면 구분·비고를 넓혀 안 열만 혼자 넓어 보이지 않게 한다(2026-12-29 "가운데 견적 부분만 너무 넓다").
+                    900px 폭 기준 240 | 420 | 240. 2안 이상은 예전처럼 140px. */}
                 <colgroup>
-                  <col style={{ width: '140px' }} />
+                  <col style={{ width: displaySelectedOptions.length === 1 ? '240px' : '140px' }} />
                   {displaySelectedOptions.map((_, idx) => <col key={idx} />)}
-                  <col style={{ width: '140px' }} />
+                  <col style={{ width: displaySelectedOptions.length === 1 ? '240px' : '140px' }} />
                 </colgroup>
                 <thead>
                   {/* Row 1: Vehicle model colspans */}

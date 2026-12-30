@@ -25,14 +25,14 @@ function Signup({
       <div className="signup-phone-frame">
         <div className="signup-frame-header">
           {/* 왼쪽 상단 로고 */}
-          <div className="logo-container" onClick={() => setView('main')}>
+          <div className="logo-container" onClick={() => setView('login')} title="로그인 화면으로">
             <Car className="animate-float" style={{ color: 'var(--primary)' }} />
             <span className="logo-text">BENefit</span>
           </div>
 
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button type="button" className="signup-icon-btn"><Headphones size={20} /></button>
-            <button type="button" className="signup-icon-btn" onClick={() => setView('main')}><X size={20} /></button>
+            <button type="button" className="signup-icon-btn" onClick={() => setView('login')} title="로그인 화면으로 돌아가기" aria-label="로그인 화면으로 돌아가기"><X size={20} /></button>
           </div>
         </div>
 
@@ -199,6 +199,11 @@ function Signup({
           >
             가입 신청
           </button>
+          <div className="login-forgot-container">
+            <span className="login-forgot-link" onClick={() => setView('login')}>
+              이미 계정이 있으면 로그인하기
+            </span>
+          </div>
         </form>
       </div>
     </div>

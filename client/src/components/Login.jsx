@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Car, Headphones, X, CheckCircle, AlertTriangle } from 'lucide-react';
+import { Headphones, X, CheckCircle, AlertTriangle } from 'lucide-react';
 import ForgotPasswordModal from './ForgotPasswordModal.jsx';
 
 const API_HOST = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : `http://${window.location.hostname}:5000`);
@@ -47,7 +47,7 @@ function Login({
       if (response.ok) {
         alert(`${data.name}님, 로그인이 완료되었습니다. 환영합니다.`);
         
-        // 💾 Remember me 처리
+        // 💾 아이디 저장 처리
         if (rememberMe) {
           localStorage.setItem('rememberedEmail', email);
         } else {
@@ -56,7 +56,7 @@ function Login({
 
         // 로그인 성공 시 상태 업데이트 및 토큰 보관
         onLoginSuccess(data);
-        setView('main');
+        setView('login'); // 로그아웃하면 다시 로그인 화면이 보이게 ('main' 화면은 없다)
       } else {
         showToast(data.message || '로그인에 실패했습니다.', 'error');
       }
@@ -127,7 +127,8 @@ function Login({
       <div className="signup-phone-frame login-frame">
         <div className="signup-frame-header">
           {/* logo */}
-          <div className="logo-container" onClick={() => setView('main')} style={{ display: 'flex', alignItems: 'center', width: '100%' }}>
+          {/* 로그인 전에는 갈 곳이 로그인 화면뿐이라 로고는 누르지 않는다 ('main' 화면이 없어 빈 화면이 됐다) */}
+          <div className="logo-container" style={{ display: 'flex', alignItems: 'center', width: '100%', cursor: 'default' }}>
             <img src="/logo.png" alt="BENefit" style={{ maxWidth: '160px', width: '100%', height: 'auto', maxHeight: '36px', objectFit: 'contain' }} />
           </div>
 
@@ -135,17 +136,14 @@ function Login({
             <button type="button" className="signup-icon-btn" onClick={() => showToast('고객센터 준비 중', 'info')}>
               <Headphones size={20} />
             </button>
-            <button type="button" className="signup-icon-btn" onClick={() => setView('main')}>
-              <X size={20} />
-            </button>
           </div>
         </div>
 
         {/* Title & create account link */}
         <div className="login-header-group">
-          <h2 className="login-main-title">Sign in</h2>
+          <h2 className="login-main-title">로그인</h2>
           <div className="login-subtitle">
-            or <span className="login-link-action" onClick={() => setView('signup')}>create an account</span>
+            계정이 없으면 <span className="login-link-action" onClick={() => setView('signup')}>회원가입</span>
           </div>
         </div>
 
@@ -156,7 +154,7 @@ function Login({
               // 이메일이 아닌 아이디(예: rent-003)로 만든 계정도 들어올 수 있게 글자 칸으로 둔다
               type="text"
               autoComplete="username"
-              placeholder="Email / ID"
+              placeholder="이메일 / 아이디"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="login-custom-input"
@@ -168,7 +166,7 @@ function Login({
           <div className="login-input-group">
             <input
               type="password"
-              placeholder="Password"
+              placeholder="비밀번호"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="login-custom-input"
@@ -185,7 +183,7 @@ function Login({
                 onChange={(e) => setRememberMe(e.target.checked)}
                 className="login-custom-checkbox"
               />
-              <span className="login-checkbox-text">Remember me</span>
+              <span className="login-checkbox-text">아이디 저장</span>
             </label>
           </div>
 
@@ -195,7 +193,7 @@ function Login({
             className="login-submit-btn"
             disabled={isLoading}
           >
-            {isLoading ? 'Signing in...' : 'Sign in'}
+            {isLoading ? '로그인 중...' : '로그인'}
           </button>
 
           {/* Divider */}
@@ -215,13 +213,13 @@ function Login({
               <path fill="#FBBC05" d="M6.54 15.51c-.2-.6-.31-1.24-.31-1.9s.11-1.3.31-1.9L3.14 9.08C2.33 10.7 1.88 12.52 1.88 14.44s.45 3.74 1.26 5.36l3.4-2.63z"/>
               <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.96 1.19 15.24 0 12 0 9.01 0 6.43 3.52 4.4 7.02l3.4 2.63c.77-2.3 2.92-4 5.46-4z"/>
             </svg>
-            <span>Sign in with Google</span>
+            <span>구글 계정으로 로그인</span>
           </button>
 
           {/* Forgotten password link */}
           <div className="login-forgot-container">
             <span className="login-forgot-link" onClick={handleForgotPassword}>
-              Forgotten your password? (비밀번호 찾기)
+              비밀번호를 잊으셨나요? (비밀번호 찾기)
             </span>
           </div>
         </form>

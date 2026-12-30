@@ -113,7 +113,7 @@ const basisSpec = (item, data, rows, go) => {
       title: '90일 내 만기', rows: expiring.items,
       columns: [
         { h: '남은 날', get: (r) => `D-${r.dDay}` }, { h: '종료일', get: (r) => ymd(r.endDate) }, { h: '계약자', get: (r) => r.partyName, wrap: true },
-        { h: '계약번호', get: (r) => r.contractNo }, { h: '차량', get: (r) => `${r.carModel} ${r.plateNo}`.trim() }, { h: '월 렌트료', get: (r) => r.monthlyFee, money: true, strong: true }
+        { h: '계약번호', get: (r) => r.contractNo }, { h: '차량', get: (r) => (r.cars?.length ? r.cars : [r]).map((c) => `${c.carModel} ${c.plateNo}`.trim()).join(', '), wrap: true }, { h: '월 렌트료', get: (r) => r.monthlyFee, money: true, strong: true }
       ],
       formula: '진행중 계약 중 종료일이 오늘부터 90일 안에 있는 계약입니다. 금액은 그 계약들의 월 렌트료 합계(차량 DB 월 렌트료, 없으면 계약서 월 렌트료)입니다.',
       amount: (r) => r.monthlyFee || 0, groupBy: (r) => `${new Date(r.endDate).getMonth() + 1}월 만기`, rowsLabel: '만기 계약',
@@ -461,7 +461,12 @@ function ExecutiveSummary({ gapData, setActiveTab, showToast, notifications = []
                     <tr key={it._id}>
                       <td style={{ fontWeight: 800, whiteSpace: 'nowrap', color: it.dDay <= 7 ? '#e5484d' : it.dDay <= 30 ? '#b45309' : '#8a93a7' }}>D-{it.dDay}</td>
                       <td><button type="button" className="db-party" onClick={() => openMaturityQuote(it)} title="견적서 > 계약 만기 처리에서 이 차로 비교표를 만듭니다">{it.partyName}</button></td>
-                      <td>{it.carModel}{it.plateNo && <span className="db-plate">{it.plateNo}</span>}</td>
+                      <td>
+                        {/* 한 계약에 차가 여러 대면 모두 보인다. 차종이 같으면 한 번만 적고 번호판을 나란히 */}
+                        {[...new Set((it.cars?.length ? it.cars : [it]).map((c) => c.carModel))].join(' · ')}
+                        {(it.cars?.length ? it.cars : [it]).filter((c) => c.plateNo).map((c) => <span key={c.plateNo} className="db-plate">{c.plateNo}</span>)}
+                        {it.cars?.length > 1 && <span className="db-mut" style={{ marginLeft: 4 }}>{it.cars.length}대</span>}
+                      </td>
                       <td style={{ whiteSpace: 'nowrap' }}>{ymd(it.endDate).replace(/-/g, '.')}</td>
                       <td className="num">{it.monthlyFee ? krw(it.monthlyFee) : '-'}</td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>

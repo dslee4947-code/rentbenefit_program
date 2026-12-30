@@ -258,10 +258,11 @@ export const getExecutiveSummary = async (req, res) => {
       ]),
       // 90일 안에 끝나는 계약. 재계약·인수를 권할 영업 기회이자, 놓치면 차가 그냥 돌아온다.
       Contract.find({ status: '진행중', rentalKind: { $ne: '단기렌트' }, endDate: { $gte: today, $lte: in90 } })
-        .select('contractNo endDate termMonths companyId customer vehicle pricing.monthlyFee maturityChoice maturityNotice')
+        .select('contractNo endDate termMonths companyId customer vehicle vehicles pricing.monthlyFee maturityChoice maturityNotice')
         .populate('companyId', 'name')
         .populate('customer', 'name')
         .populate('vehicle', 'carModel plateNo monthlyFee')
+        .populate('vehicles', 'carModel plateNo monthlyFee status')
         .sort({ endDate: 1 })
         .lean()
     ]);
@@ -429,6 +430,18 @@ export const getExecutiveSummary = async (req, res) => {
     };
 
     // 만기는 달별로 묶어 "언제 몰리는지"를 보이고, 목록은 가까운 순으로 준다
+    // 한 계약에 차가 여러 대면(삼지 레이 2대, 신흥정보통신 레이밴 등) 모두 보여 주고 렌트료도 모두 더한다.
+    // 예전에는 대표 차(vehicle) 1대만 읽어 나머지 차가 목록에서 빠졌다(대표님 2026-12-30).
+    // 이미 판 차(거래완료)는 빼고, 남는 차가 없으면 대표 차를 쓴다.
+    const carsOf = (c) => {
+      const list = (c.vehicles || []).filter((v) => v && v.status !== '거래완료');
+      return list.length ? list : (c.vehicle ? [c.vehicle] : []);
+    };
+    const feeOf = (c) => {
+      const cars = carsOf(c);
+      const sum = cars.reduce((s, v) => s + (v.monthlyFee || 0), 0);
+      return sum || c.pricing?.monthlyFee || 0;
+    };
     const expiringByMonth = {};
     for (const c of expiring) {
       const key = `${c.endDate.getFullYear()}-${String(c.endDate.getMonth() + 1).padStart(2, '0')}`;
@@ -462,17 +475,18 @@ export const getExecutiveSummary = async (req, res) => {
       shortTermTargets,
       expiring: {
         count: expiring.length,
-        monthlyRent: expiring.reduce((s, c) => s + (c.vehicle?.monthlyFee || c.pricing?.monthlyFee || 0), 0),
+        monthlyRent: expiring.reduce((s, c) => s + feeOf(c), 0),
         byMonth: expiringByMonth,
         items: expiring.map((c) => ({
           _id: c._id,
           contractNo: c.contractNo,
           partyName: c.companyId?.name || c.customer?.name || '계약자 미상',
-          carModel: c.vehicle?.carModel || '',
-          plateNo: c.vehicle?.plateNo || '',
+          carModel: carsOf(c)[0]?.carModel || '',
+          plateNo: carsOf(c)[0]?.plateNo || '',
+          cars: carsOf(c).map((v) => ({ carModel: v.carModel || '', plateNo: v.plateNo || '', monthlyFee: v.monthlyFee || 0 })),
           endDate: c.endDate,
           dDay: Math.round((new Date(c.endDate).setHours(0, 0, 0, 0) - today.getTime()) / 86400000),
-          monthlyFee: c.vehicle?.monthlyFee || c.pricing?.monthlyFee || 0,
+          monthlyFee: feeOf(c),
           // 고객이 고른 안(연장·인수·반납). 목록에 표시하고 처리 버튼을 그 안으로 연다
           choice: c.maturityChoice?.option ? { option: c.maturityChoice.option, label: c.maturityChoice.label, decidedAt: c.maturityChoice.decidedAt } : null,
           // 만기 안내를 했는지. 안내가 처리보다 먼저라 목록에서 안 한 곳을 바로 본다

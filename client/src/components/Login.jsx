@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Headphones, X, CheckCircle, AlertTriangle } from 'lucide-react';
+import { X, CheckCircle, AlertTriangle } from 'lucide-react';
 import ForgotPasswordModal from './ForgotPasswordModal.jsx';
 
 const API_HOST = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : `http://${window.location.hostname}:5000`);
@@ -69,10 +69,6 @@ function Login({
 
   };
 
-  const handleGoogleSignIn = () => {
-    showToast('구글 로그인은 준비 중입니다.', 'info');
-  };
-
   const handleForgotPassword = () => {
     setShowForgot(true);
   };
@@ -132,11 +128,6 @@ function Login({
             <img src="/logo.png" alt="BENefit" style={{ maxWidth: '160px', width: '100%', height: 'auto', maxHeight: '36px', objectFit: 'contain' }} />
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button type="button" className="signup-icon-btn" onClick={() => showToast('고객센터 준비 중', 'info')}>
-              <Headphones size={20} />
-            </button>
-          </div>
         </div>
 
         {/* Title & create account link */}
@@ -196,25 +187,7 @@ function Login({
             {isLoading ? '로그인 중...' : '로그인'}
           </button>
 
-          {/* Divider */}
-          <div className="login-divider-container">
-            <div className="login-divider-line"></div>
-          </div>
-
-          {/* Google Sign In Button */}
-          <button
-            type="button"
-            className="login-google-btn"
-            onClick={handleGoogleSignIn}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" className="google-icon-svg">
-              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v3.9h6.69c-.29 1.5-.1.14 1.14 2.37l3.3 2.56c1.93-1.78 3.06-4.4 3.06-7.46z"/>
-              <path fill="#34A853" d="M12 24c3.24 0 5.97-1.08 7.96-2.91l-3.3-2.56c-.9.6-2.07.98-3.3.98-2.54 0-4.69-1.71-5.46-4l-3.4 2.63C6.43 20.48 9.01 24 12 24z"/>
-              <path fill="#FBBC05" d="M6.54 15.51c-.2-.6-.31-1.24-.31-1.9s.11-1.3.31-1.9L3.14 9.08C2.33 10.7 1.88 12.52 1.88 14.44s.45 3.74 1.26 5.36l3.4-2.63z"/>
-              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.96 1.19 15.24 0 12 0 9.01 0 6.43 3.52 4.4 7.02l3.4 2.63c.77-2.3 2.92-4 5.46-4z"/>
-            </svg>
-            <span>구글 계정으로 로그인</span>
-          </button>
+          {/* 구글 로그인은 아직 없어 버튼을 숨겼다 (2026-12-30) */}
 
           {/* Forgotten password link */}
           <div className="login-forgot-container">

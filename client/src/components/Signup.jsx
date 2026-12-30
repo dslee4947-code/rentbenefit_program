@@ -1,5 +1,5 @@
 import React from 'react';
-import { Mail, Lock, EyeOff, Eye, User, MapPin, Phone, Briefcase, MessageSquare, Headphones, X, CheckCircle, AlertTriangle, Car } from 'lucide-react';
+import { Mail, Lock, EyeOff, Eye, User, MapPin, Phone, Briefcase, MessageSquare, X, CheckCircle, AlertTriangle, Car } from 'lucide-react';
 
 function Signup({
   signupData,
@@ -31,7 +31,6 @@ function Signup({
           </div>
 
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button type="button" className="signup-icon-btn"><Headphones size={20} /></button>
             <button type="button" className="signup-icon-btn" onClick={() => setView('login')} title="로그인 화면으로 돌아가기" aria-label="로그인 화면으로 돌아가기"><X size={20} /></button>
           </div>
         </div>
